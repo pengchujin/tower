@@ -2058,9 +2058,27 @@ struct SubscriptionParser {
                 for (key, value) in dictionary where key.hasPrefix("obfs-opts.") {
                     options[String(key.dropFirst("obfs-opts.".count))] = value
                 }
-                if let mode = options["mode"], !mode.isEmpty {
-                    obfsMode = mode
-                    obfsHost = options["host"]
+                if let mode = options["mode"]?.lowercased(), !mode.isEmpty {
+                    if mode == "shadow-tls" {
+                        // mihomo and Sub-Store (its Clash Meta and Shadowrocket
+                        // producers) write Snell + ShadowTLS as `obfs-opts:
+                        // {mode: shadow-tls, host, password, version}`. Reading
+                        // it as simple-obfs exported `obfs=shadow-tls` with the
+                        // ShadowTLS password and version dropped.
+                        guard dictionary["plugin"]?.isEmpty ?? true,
+                              let parsed = shadowTLSOptions(options.filter { $0.key != "mode" }) else {
+                            rejected += 1
+                            continue
+                        }
+                        sip003Plugin = "shadow-tls"
+                        shadowTLS = parsed
+                    } else if ["http", "tls"].contains(mode) {
+                        obfsMode = mode
+                        obfsHost = options["host"]
+                    } else {
+                        rejected += 1
+                        continue
+                    }
                 }
             }
             // Sub-Store / Stash write Snell + ShadowTLS with the same

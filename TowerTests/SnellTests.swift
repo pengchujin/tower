@@ -323,6 +323,31 @@ final class SnellTests: XCTestCase {
         XCTAssertEqual(parser.restoringSnellShadowTLS(plain), plain)
     }
 
+    /// Sub-Store 以 Shadowrocket / Clash Meta UA 返回时，把 Snell + ShadowTLS 写成
+    /// `obfs-opts: {mode: shadow-tls, …}`。之前当成 simple-obfs，导出成
+    /// `obfs=shadow-tls, obfs-host=…`，ShadowTLS 密码和版本都丢了。
+    func testSnellObfsOptsShadowTLSModeKeepsTheWrapper() throws {
+        let yaml = """
+        proxies:
+          - {name: JP, type: snell, server: 203.0.113.20, port: 443, psk: pwd1, version: 6, udp: true, obfs-opts: {mode: shadow-tls, host: cover.example.com, password: stls, version: 3}}
+          - {name: KR, type: snell, server: 203.0.113.21, port: 443, psk: pwd1, version: 4, obfs-opts: {mode: shadow-tls, host: cover.example.com}}
+          - {name: US, type: snell, server: 203.0.113.22, port: 443, psk: pwd1, version: 4, obfs-opts: {mode: quic}}
+        """
+        let result = parser.parse(data: Data(yaml.utf8))
+
+        XCTAssertEqual(result.nodes.map(\.name), ["JP"])
+        XCTAssertEqual(result.rejectedLineCount, 2, "缺密码/版本或不认识的混淆不能导入成看似正常的节点")
+        let node = try XCTUnwrap(result.nodes.first)
+        XCTAssertEqual(node.shadowTLS, ShadowTLSOptions(version: 3, host: "cover.example.com", password: "stls"))
+        XCTAssertEqual(node.plugin, "shadow-tls")
+        XCTAssertNil(node.obfs)
+        let content = ConfigurationGenerator().generate(nodes: [node], preset: RulePreset.builtIns[0], target: .surge).content
+        XCTAssertTrue(content.contains("shadow-tls-password=stls"))
+        XCTAssertTrue(content.contains("shadow-tls-sni=cover.example.com"))
+        XCTAssertTrue(content.contains("shadow-tls-version=3"))
+        XCTAssertFalse(content.contains("obfs=shadow-tls"))
+    }
+
     func testClashSnellWithShadowTLSPluginKeepsIt() throws {
         let yaml = """
         proxies:
