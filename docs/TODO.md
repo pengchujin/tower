@@ -39,7 +39,8 @@
   - 2026-11-21：**FlClash 0.9.4 正式版**（发布说明写明 mihomo v1.19.34）和 **Clash Party 2.0.5**（打包脚本拉 mihomo 最新正式版 = 1.19.34，推断）已放开，mihomo 1.19.34 `-t` 复验通过，见 HANDOFF。剩 Verge、ClashMac（27.1.9 未提内核）、Clash Mi（1.0.33 仍是预发布）。待真机：FlClash、Clash Party 各连一台 v6 节点。
 - [ ] Surge 写 Snell v6 时，节点带 `obfs` 仍会写出 `obfs=`（手册：v6 不支持 obfs），应改为跳过并计数。
 - [ ] Egern 2.21 的 SRC-IP 规则和 Tailscale 代理：等官方文档公开 YAML 字段；Tailscale 按 CLAUDE.md 第 24 条评估。
-- [ ] Karing 1.2.26（目前只在 GitHub 预发布）：上 App Store 后测 mihomo 写法的 Tailscale 和 MASQUE 方言。
+- [ ] Karing 1.2.26：上 App Store 后测 mihomo 写法的 Tailscale 和 MASQUE 方言。
+  - 2026-11-26：App Store 已是 **1.2.26.2934**（2026-11-25 上架，更新说明只写 Bug 修复），可以开始真机测试。
 - [ ] Stash TestFlight：`SRC-PORT`、`REJECT-NO-DROP`、StashLink 中继、Tailscale 对等中继。
   - 2026-11-18：TestFlight（iOS 1369 / macOS 606，@StashFeed/285–286）新增 `REJECT-TINYGIF`。现在给 Stash 写的是 `RoutingBuiltinPolicies.substitute` 换成的 `REJECT`（照样拦截）；正式版上架、stash.wiki 写明后，再在 `supports` 里给 `.clash` 放开。
 - [x] **Surge VLESS**（2026-11-20 已按正式版放开：Surge iOS 6.0.1 / Mac 6.12.0 上架，加入 `.surge` 白名单并删掉按构建号分发，见 HANDOFF。iOS 6.0.1 真机已通过（2026-11-20，REALITY / XHTTP / Encryption / HTTPUpgrade，含 sing-box 服务端）；待 Surge Mac 6.12.0 真机。以下为历史记录）（[手册](https://manual.nssurge.com/policies/vless.html)：iOS 6.0.0+ / Mac 6.12.0+；2026-11-12 只有 iOS 6.100.0 TestFlight (4024) 和 Mac 6.12.0 Beta，正式版是 iOS 5.23.0、Mac 6.11.0）：支持 RAW（无/TLS/REALITY）、WS（无/TLS）、gRPC（TLS/REALITY）；Vision 只配 RAW + TLS/REALITY；不支持 XHTTP、HTTPUpgrade、mKCP、VLESS Encryption。正式版发布前不加进 `.surge` 白名单。
@@ -64,6 +65,8 @@
 - 2026-11-23 分拣（都不用改代码）：等正式版的有 QuanX TF 1.9.0 build 968 支持 mieru 出站（TCP / TLS / REALITY，@QuanXNews/451）、build 969 支持 Hysteria 2 的 Gecko 混淆（Salamander + 分片，@QuanXNews/452），mieru 归上面「新协议」一项；Clash Mi 1.0.33.1905 GitHub 已转正式，但 App Store 仍是 1.0.32（2026-11-14），更新说明未提内核，Snell v6 继续等商店版并确认 mihomo ≥ 1.19.34；FlClash 0.9.5-pre.1 只是预发布。Sub-Store 2.44.24–2.44.26 给 QuanX 加 mieru / Gecko、解析 Shadowrocket 非标 mieru URI，属第三方实现，等 QuanX 正式版和官方文档。Hiddify 5.9.15（GitHub 正式，App Store 仍是 5.6.0）的 Keep top、Psiphon、WARP、OpenVPN 导入，「Clash」App TF 1.0.19 (222–224) 的内存停止提示和模块内联脚本，都与导出无关。
 
 - 2026-11-24 分拣（都不用改代码）：等正式版的有 Surge Mac 6.13.0 Beta (12920) / iOS TestFlight 的 TLS `client-fingerprint`（`apple-26` / `chromium-155` / `auto` / `none`，与 11-21 那条同一项）、新增 `ech-config`（TLS / QUIC 节点的 ECHConfigList，不能配 REALITY）、`ecn` 也作用于 TCP 节点，正式版仍是 iOS 6.0.1 / Mac 6.12.0；Loon TF 3.5.4 (1018/1019) 的 XHTTP（HTTP/3、XMUX、独立下行）、VLESS Encryption（native / xorpub / random，1-RTT / 0-RTT）、mieru 节点、Vision `xtls-rprx-vision-udp443`、REALITY 默认指纹 Chrome-147，App Store 仍是 3.5.3（2026-10-30），mieru 归上面「新协议」一项。Sub-Store 2.44.27（Loon XHTTP / VLESS Encryption / mieru）、2.44.28（Surge ECN）属第三方实现，不跟。Snell 发布说明页新增「Security Technical Details」说明（无前向保密、无专门防重放），下载仍是 v6.0.0，协议未变。「Clash」App TF 1.0.19 (225–228) 只修界面；Loon TF 的 Tailscale UDP 分片 / 重连属客户端内部；FlClash v0.9.5-rs.1 换实验性 concord 内核并新增 smart 组，只是预发布；Hiddify TestFlight 名额由满变开放。
+
+- 2026-11-26 分拣（只查了客户端和协议，`--only client --only protocol`；都不用改代码）：Karing 1.2.26.2934 上了 App Store，见上面 Karing 一条，GitHub 预发布 1.2.27.3000 是 TUN 重连、utls 依赖和界面。Surge Mac 6.13.0 Beta (12940) 的 `client-fingerprint` / `ech-config` / `ecn` 与 11-24 那条同一项，新增的 Smart Group 改进写明不需要改配置；Surge iOS TF 6.100.0 (4044) 的 Map Local `update-interval` 塔台不导出，也不相关。Shadowrocket TF 2.2.94 (3514) 修崩溃，QuanX TF 1.9.0 (970) 优化 UDP 转发、iPerf3 支持 UDP，「Clash」App macOS TF 1.0.19 (185) 只改界面，FlClash v0.9.5-pre.2 / rs.2 只是预发布、只改界面，v2ray-core v5.57.0 预发布只改依赖；Hiddify 频道发的是 5.9 宣传（v5.9.15 正式版 11-19 已记）。
 
 ### 只需写进兼容文档
 
