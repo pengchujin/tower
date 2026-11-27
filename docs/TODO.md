@@ -68,6 +68,8 @@
 
 - 2026-11-26 分拣（只查了客户端和协议，`--only client --only protocol`；都不用改代码）：Karing 1.2.26.2934 上了 App Store，见上面 Karing 一条，GitHub 预发布 1.2.27.3000 是 TUN 重连、utls 依赖和界面。Surge Mac 6.13.0 Beta (12940) 的 `client-fingerprint` / `ech-config` / `ecn` 与 11-24 那条同一项，新增的 Smart Group 改进写明不需要改配置；Surge iOS TF 6.100.0 (4044) 的 Map Local `update-interval` 塔台不导出，也不相关。Shadowrocket TF 2.2.94 (3514) 修崩溃，QuanX TF 1.9.0 (970) 优化 UDP 转发、iPerf3 支持 UDP，「Clash」App macOS TF 1.0.19 (185) 只改界面，FlClash v0.9.5-pre.2 / rs.2 只是预发布、只改界面，v2ray-core v5.57.0 预发布只改依赖；Hiddify 频道发的是 5.9 宣传（v5.9.15 正式版 11-19 已记）。
 
+- 2026-11-27 分拣（全部来源；都不用改代码）：等正式版的有 Surge iOS TF 6.100.0 (4045) / Mac 6.13.0 Beta (12950) 的 WireGuard `private-key-keystore-name`（私钥存钥匙串，不写进配置）和 Tailscale 段 `listen-port`，正式版仍是 iOS 6.0.1 / Mac 6.12.0，Tailscale 一项按 CLAUDE.md 第 24 条评估；Stash TF iOS 1373 新增 `type: smart` 策略组，App Store 仍是 5.0.0（2026-11-14），正式版且 stash.wiki 写明后，导入的 Smart 组可对 `.clash` 保留原生 `smart`（现在降级为延迟优选），同批的 QUIC ECN 开关、MCP 服务、抓包、Tailscale 子网访问都与导出无关；TrustTunnel v1.3.2-rc.1 给服务端订阅 JSON 加 `tls_profile` / `client_random_auth_key`，只是预发布，等做 `tt://` 导入时一并看。Sub-Store 2.44.31 重写 Surge 参数解析 / 导出（拒绝 `port-hopping` 配 `underlying-proxy`、`tos` 超出 0–255），塔台不写 `underlying-proxy`、不写 `tos`，不受影响。sing-box 1.14.5（NaiveProxy 和 Linux 打包）、changelog 页哈希变化即此版；「Clash」内核快照 v1.19.34-clash.3 仍是 mihomo 1.19.34；FlClash v0.9.5 正式版只改界面、未换内核；Shadowrocket TF 2.2.94 (3515)、「Clash」App TF 1.0.19 (231/232) 只修 bug 或界面；Snell 发布说明页仍是 v6.0.0；mihomo Alpha 重新构建、Xray 频道是 PR 评论、Hiddify 频道是宣传。
+
 ### 只需写进兼容文档
 
 - [ ] Clash Verge / FlClash 的 TUN 以客户端设置为准；Verge / Clash Party 的「DNS 覆写保护」会先弹确认，可能挡掉塔台写的 DNS 段。
