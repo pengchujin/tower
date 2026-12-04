@@ -4274,7 +4274,7 @@ final class AppModel {
             return source
         }
         let parser = SubscriptionParser()
-        nodes = snapshot.nodes.map(parser.restoringSnellShadowTLS)
+        nodes = snapshot.nodes.map { parser.restoringSnellShadowTLS($0).withNormalizedSNI }
         importedSchemes = (snapshot.importedSchemes ?? []).map {
             RuleSchemeParser().restoringLegacySmartGroups(in: $0)
         }

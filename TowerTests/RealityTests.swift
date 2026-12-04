@@ -264,3 +264,56 @@ extension RealityTests {
         XCTAssertNil(try draft.makeNode().realitySupportsX25519MLKEM768, "非 REALITY 节点不保留")
     }
 }
+
+/// ArgoSBX 链接（issue #59）。
+final class ArgoSBXRealityTests: XCTestCase {
+    private let generator = ConfigurationGenerator()
+    private let preset = RulePreset.builtIns[0]
+    private let parser = SubscriptionParser()
+
+    // MARK: - ArgoSBX 链接（issue #59）
+
+    /// ArgoSBX 生成的 XHTTP + REALITY + VLESS encryption 链接：SNI 带 `http://`，
+    /// 没有 X25519MLKEM768 参数。Mihomo 拿到带协议头的 servername 会拼出
+    /// `https://http:%2F%2F…` 直接报错，去掉后又因缺 key share 报 REALITY 认证失败。
+    private let argoLink = """
+    vless://210d87c9-0000-4000-8000-000000000000@203.0.113.7:55378?type=xhttp\
+    &encryption=mlkem768x25519plus.native.0rtt.TestClientKey&mode=auto&security=reality\
+    &pbk=TestPublicKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=2b82f5c8&fp=chrome\
+    &flow=xtls-rprx-vision&sni=http://cover.example.com&path=uuid-xh#Argo XHTTP
+    """
+
+    func testSchemePrefixedSNIIsReducedToHost() throws {
+        let node = try XCTUnwrap(parser.parseURI(argoLink))
+        XCTAssertEqual(node.sni, "cover.example.com")
+        XCTAssertEqual(ProxyNode.normalizedSNI("HTTPS://cover.example.com/"), "cover.example.com")
+        XCTAssertEqual(ProxyNode.normalizedSNI("cover.example.com"), "cover.example.com")
+        XCTAssertEqual(ProxyNode.normalizedSNI("off"), "off")
+        XCTAssertNil(ProxyNode.normalizedSNI(nil))
+
+        var saved = node
+        saved.sni = "http://cover.example.com"
+        XCTAssertEqual(saved.withNormalizedSNI.sni, "cover.example.com")
+
+        for target in RoutingRuleCapabilities.mihomoTargets {
+            let content = generator.generate(nodes: [node], preset: preset, target: target).content
+            XCTAssertFalse(content.contains("http://cover.example.com"), target.name)
+        }
+        let surge = generator.generate(nodes: [node], preset: preset, target: .surge).content
+        XCTAssertFalse(surge.contains("http://cover.example.com"))
+    }
+
+    func testVLESSMLKEMEncryptionTurnsOnX25519MLKEM768ForMihomo() throws {
+        let node = try XCTUnwrap(parser.parseURI(argoLink))
+        XCTAssertNil(node.realitySupportsX25519MLKEM768)
+        XCTAssertTrue(node.usesVLESSMLKEMEncryption)
+        for target in RoutingRuleCapabilities.mihomoTargets where target != .karing {
+            let content = generator.generate(nodes: [node], preset: preset, target: target).content
+            XCTAssertTrue(content.contains("      support-x25519mlkem768: true"), target.name)
+            XCTAssertTrue(content.contains("    servername: cover.example.com") || content.contains("    servername: \"cover.example.com\""), target.name)
+        }
+        // 没有 VLESS encryption 的普通 REALITY 节点仍不写。
+        let plain = generator.generate(nodes: [try XCTUnwrap(parser.parseURI("vless://b831381d-6324-4d53-ad4f-8cda48b30811@edge.example.com:11001?security=reality&encryption=none&type=tcp&flow=xtls-rprx-vision&pbk=TestPublicKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef&sni=k0g1h.example.com&fp=chrome#HK"))], preset: preset, target: .clashVerge).content
+        XCTAssertFalse(plain.contains("support-x25519mlkem768"))
+    }
+}

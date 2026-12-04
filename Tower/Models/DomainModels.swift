@@ -795,7 +795,7 @@ struct ProxyNode: Identifiable, Codable, Hashable {
         self.shadowTLS = shadowTLS
         self.masque = masque
         self.tls = tls
-        self.sni = sni
+        self.sni = Self.normalizedSNI(sni)
         self.hostHeader = hostHeader
         self.path = path
         self.alpn = alpn
@@ -924,6 +924,34 @@ struct ProxyNode: Identifiable, Codable, Hashable {
     /// the same here is what the node was always going to send on the wire.
     /// Clash and Shadowrocket quietly normalise it; Surge rejects the whole
     /// profile with "字段 `ws-path` 的值无效".
+    /// Some share-link generators (ArgoSBX among them) write the REALITY
+    /// target as `sni=http://example.com`. Surge strips the scheme; mihomo
+    /// builds `https://http:%2F%2Fexample.com/...` for XHTTP and never dials,
+    /// and a TLS client would send the scheme in the ClientHello (issue #59).
+    /// Only an http(s) URL is reduced to its host; anything else is kept.
+    static func normalizedSNI(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowered = trimmed.lowercased()
+        guard lowered.hasPrefix("http://") || lowered.hasPrefix("https://"),
+              let host = URLComponents(string: trimmed)?.host, !host.isEmpty else { return value }
+        return host
+    }
+
+    /// The same node with its SNI normalized; for nodes saved before
+    /// `normalizedSNI` existed.
+    var withNormalizedSNI: ProxyNode {
+        var node = self
+        node.sni = Self.normalizedSNI(sni)
+        return node
+    }
+
+    /// Xray VLESS encryption (`mlkem768x25519plus.…`), which only servers
+    /// that also accept X25519MLKEM768 in REALITY can run.
+    var usesVLESSMLKEMEncryption: Bool {
+        kind == .vless && (vlessEncryption?.lowercased().hasPrefix("mlkem768x25519plus.") ?? false)
+    }
+
     var exportablePath: String? {
         guard let path, !path.isEmpty else { return nil }
         return path.hasPrefix("/") ? path : "/" + path

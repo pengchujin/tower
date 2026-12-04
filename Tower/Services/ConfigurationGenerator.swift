@@ -2784,7 +2784,10 @@ struct ConfigurationGenerator {
         // supports it (component/tls/reality.go, since v1.19.9); a newer Xray
         // server then rejects the handshake (issue #57). Karing runs its own
         // core and documents no such field, so only mihomo clients get it.
-        if node.realitySupportsX25519MLKEM768 == true,
+        // A VLESS node with Xray's `mlkem768x25519plus` encryption runs on an
+        // Xray new enough to require the key share, but share links have no
+        // field for it, so such nodes get it without the toggle (issue #59).
+        if node.realitySupportsX25519MLKEM768 == true || node.usesVLESSMLKEMEncryption,
            RoutingRuleCapabilities.mihomoTargets.contains(target), target != .karing {
             values.append("      support-x25519mlkem768: true")
         }
