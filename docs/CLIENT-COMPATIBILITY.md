@@ -4,13 +4,13 @@
 
 | 配置类型 | 客户端 |
 | --- | --- |
-| 完整配置 | Shadowrocket、Stash、Surge、Loon、QuanX、Clash、sing-box MT、Hiddify、Egern、Clash Mi、Karing |
+| 完整配置 | Shadowrocket、Stash、Surge、Loon、QuanX、Clash、sing-box MT、Hiddify、Egern、Clash Mi、Karing、Pharos Pro |
 | 仅节点订阅 | V2Box |
 | 前台局域网共享 | 按客户端 User-Agent 自动识别，或手动指定支持格式 |
 
-QuanX 使用系统文件分享；其他目标通过客户端 URL Scheme 导入，无法打开时回退分享。Hiddify 和 sing-box MT 虽然同为 sing-box JSON，身份与协议能力分别处理。无法无损表达的节点会跳过并计数，不会伪装成另一种协议。
+QuanX 使用系统文件分享；Pharos Pro 1.8.8 起用 `pharos://install-config?url=`（TF 说明只给了路由名，参数按 Clash 系惯例，2026-12-04 真机导入成功）；其他目标通过客户端 URL Scheme 导入，无法打开时回退分享。Hiddify 和 sing-box MT 虽然同为 sing-box JSON，身份与协议能力分别处理。无法无损表达的节点会跳过并计数，不会伪装成另一种协议。
 
-**代理集合**默认关闭。开启后，Stash、Clash、Clash Mi、Karing、Surge、Loon、QuanX、Egern 的完整配置可包含原始订阅 URL，由客户端自行更新远端节点。Shadowrocket、Hiddify、V2Box、sing-box MT 保持本地展开。
+**代理集合**默认关闭。开启后，Stash、Clash、Clash Mi、Karing、Pharos Pro、Surge、Loon、QuanX、Egern 的完整配置可包含原始订阅 URL，由客户端自行更新远端节点。Shadowrocket、Hiddify、V2Box、sing-box MT 保持本地展开。
 
 远端来源必须返回目标兼容的格式；远端节点不受塔台的逐节点勾选、协议筛选、名称追加和自定义 DoH 控制。协议筛选与节点计数只作用于本地输出；摘要另外列出远端来源数。塔台规则或自有节点变化后仍需重新导出。
 
@@ -53,7 +53,7 @@ QuanX 的 `static` 策略组按名字记住用户上次选中的项，重新导�
 - 标准保护：fake-ip；`proxy-server-nameserver` 用国内 DoH，不写 `fallback` / `fallback-filter`。走代理的域名不在本机解析。
   - 支持 `#代理组` 的 mihomo 客户端：`nameserver` 经纯节点组、带中国子网查询远程 DNS，`direct-nameserver` 用国内 DoH。MATCH 前最后一条 `GEOIP` 不带 `no-resolve`，列表外的国内网站因此能直连。
   - 其他 Clash 格式客户端：`nameserver` 用国内 DoH，GEOIP 保留 `no-resolve`。
-- 严格保护（Clash / Clash Mi / Verge / Mac / FlClash / Clash Party）：`nameserver` 改为远程列表中支持 ECS 的服务器，写成 `…#<纯节点组>&ecs=114.114.114.0/24&ecs-override=true`。`proxy-server-nameserver` 仍用国内 DoH，另加 TUN、`dns-hijack` 和 `strict-route`。Karing、Stash 和 Shadowrocket 的 Clash 格式没有文档说明支持该后缀，所以按标准保护写。「Clash」App 有自己的文档 [clash.md](https://clash.md/guide/config/dns)，内核是 mihomo 1.19.33 衍生版，配置按原样运行（只替换 system/dhcp 来源），2026-11-09 起与其他 mihomo 客户端相同；它的 `tun.stack` 从 iOS 1.0.14 起不生效。
+- 严格保护（Clash / Clash Mi / Verge / Mac / FlClash / Clash Party）：`nameserver` 改为远程列表中支持 ECS 的服务器，写成 `…#<纯节点组>&ecs=114.114.114.0/24&ecs-override=true`。`proxy-server-nameserver` 仍用国内 DoH，另加 TUN、`dns-hijack` 和 `strict-route`。Karing、Pharos Pro、Stash 和 Shadowrocket 的 Clash 格式没有文档说明支持该后缀，所以按标准保护写。「Clash」App 有自己的文档 [clash.md](https://clash.md/guide/config/dns)，内核是 mihomo 1.19.33 衍生版，配置按原样运行（只替换 system/dhcp 来源），2026-11-09 起与其他 mihomo 客户端相同；它的 `tun.stack` 从 iOS 1.0.14 起不生效。
 - 跟随方案：不开 fake-ip，客户端会先在本机解析每个域名。
 - 依据：[mihomo DNS](https://wiki.metacubex.one/config/dns/)（`#代理组`、`&ecs=`、`ecs-override`、`proxy-server-nameserver`）。
 
@@ -143,4 +143,4 @@ Karing 验收结论（2026-09-18）：官方示例虽有 ShadowTLS 字段，但�
 
 ### Tailscale 内网（未发布）
 
-只写进完整配置，不是节点，不进任何策略组。支持 Surge、Stash、Clash 系（mihomo）和 sing-box MT；Shadowrocket、Loon、QuanX、Egern、Hiddify、Karing 跳过并提示。Auth Key 只存本机钥匙串，会写给 Stash、mihomo 和 sing-box，永远不写给 Surge（Surge 在自己的策略编辑页里登录）。各客户端写法见 [TAILSCALE](TAILSCALE.md)。
+只写进完整配置，不是节点，不进任何策略组。支持 Surge、Stash、Clash 系（mihomo）和 sing-box MT；Shadowrocket、Loon、QuanX、Egern、Hiddify、Karing、Pharos Pro 跳过并提示（Pharos Pro 在自己的首页登录 Tailscale）。Auth Key 只存本机钥匙串，会写给 Stash、mihomo 和 sing-box，永远不写给 Surge（Surge 在自己的策略编辑页里登录）。各客户端写法见 [TAILSCALE](TAILSCALE.md)。

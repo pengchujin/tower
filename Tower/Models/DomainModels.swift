@@ -1393,6 +1393,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
     case flClash = "flclash"
     case mihomoParty = "mihomo-party"
     case karing
+    case pharos
 
     var id: String { rawValue }
 
@@ -1418,6 +1419,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .singBox: "sing-box MT"
         case .clashMi: "Clash Mi"
         case .karing: "Karing"
+        case .pharos: "Pharos Pro"
         }
     }
 
@@ -1436,6 +1438,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .singBox: "sing-box JSON"
         case .clashMi: "Mihomo YAML"
         case .karing: "Clash YAML"
+        case .pharos: "Clash.Meta YAML"
         }
     }
 
@@ -1454,6 +1457,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .singBox: "shippingbox.fill"
         case .clashMi: "cat.circle.fill"
         case .karing: "link.circle.fill"
+        case .pharos: "drop.circle.fill"
         }
     }
 
@@ -1479,6 +1483,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .singBox: "ClientSingBox"
         case .clashMi: "ClientClashMi"
         case .karing: "ClientKaring"
+        case .pharos: "ClientPharos"
         }
     }
 
@@ -1507,6 +1512,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .singBox: "shippingbox.fill"
         case .clashMi: "cat.fill"
         case .karing: "link"
+        case .pharos: "drop.fill"
         }
     }
 
@@ -1525,6 +1531,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .singBox: "334854"
         case .clashMi: "224D7A"
         case .karing: "5367F7"
+        case .pharos: "3A7BE8"
         }
     }
 
@@ -1543,9 +1550,9 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         self == .hiddify || self == .singBox
     }
 
-    /// Stash, Clash, Clash Mi and Karing all consume complete Clash YAML.
+    /// Stash, Clash, Clash Mi, Karing and Pharos Pro all consume complete Clash YAML.
     var usesClashFormat: Bool {
-        [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing].contains(self)
+        [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos].contains(self)
     }
 
     /// Clients that can reference an airport's node resource from inside a
@@ -1556,7 +1563,8 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
     /// sing-box, so it must not be emitted for sing-box MT or Hiddify.
     var supportsEmbeddedRemoteSubscriptions: Bool {
         switch self {
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .surge, .surgeMac, .loon, .quanx, .egern:
+        // Pharos Pro shows `proxy-providers` as 代理集合 (1.8.7 build 22 onwards).
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos, .surge, .surgeMac, .loon, .quanx, .egern:
             true
         case .shadowrocket, .hiddify, .v2box, .singBox, .anywhere:
             false
@@ -1565,7 +1573,7 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
 
     var fileExtension: String {
         switch self {
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .egern: "yaml"
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos, .egern: "yaml"
         case .hiddify, .singBox: "json"
         case .v2box, .anywhere: "txt"
         default: "conf"
@@ -1575,7 +1583,8 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
     var supportsDirectConfigurationImport: Bool {
         // Quantumult X has no public full-profile install scheme. V2Box
         // publishes only a node-subscription route, not a complete profile
-        // schema with Tower's rules and policy groups.
+        // schema with Tower's rules and policy groups. Pharos Pro gained
+        // `pharos://install-config` in 1.8.8; see `ClientImportURLBuilder`.
         switch self {
         case .quanx, .v2box, .clashMac, .anywhere: false
         default: true
@@ -1628,12 +1637,24 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
             // whole profile on an unknown endpoint type, so it stays off until
             // `singBoxSupportsMASQUE` is flipped for a stable 1.15 release.
             if self == .singBox { return ClientTarget.singBoxSupportsMASQUE }
+            // Pharos Pro listed MASQUE among its new node types in 1.8.8 (19).
             return [.surge, .surgeMac, .clashApple, .clashVerge, .clashMac,
-                    .flClash, .mihomoParty, .clashMi, .shadowrocket].contains(self)
+                    .flClash, .mihomoParty, .clashMi, .pharos, .shadowrocket].contains(self)
         }
         return switch self {
         case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi:
             kind != .unknown
+        case .pharos:
+            // Pharos Pro has no public protocol table. These are the types its
+            // App Store description and TestFlight notes name for imported
+            // Clash.Meta profiles: SS (with simple-obfs), SSR, VMess, VLESS
+            // (Xray), Trojan, HTTP(S), SOCKS5, Hysteria, Hysteria 2, TUIC,
+            // AnyTLS, WireGuard (1.8.0 build 11), and SSH, MASQUE and
+            // TrustTunnel (1.8.8 build 19). Snell is never mentioned, so it is
+            // skipped and counted rather than guessed.
+            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria,
+             .hysteria2, .tuic, .wireguard, .anytls, .socks5, .http, .ssh,
+             .masque, .trustTunnel].contains(kind)
         case .karing:
             // Karing documents these protocols for imported Clash profiles.
             // Snell is deliberately omitted: neither its current client guide
@@ -1827,7 +1848,10 @@ enum ClientPlatform {
     }
 
     var defaultVisibleTargets: Set<ClientTarget> {
-        Set(defaultOrder.filter { self == .mac || ![.surgeMac, .clashVerge, .clashMac, .flClash, .mihomoParty].contains($0) })
+        // Pharos Pro is an iPhone and iPad client; the Mac list leaves it hidden.
+        Set(defaultOrder.filter {
+            self == .mac ? $0 != .pharos : ![.surgeMac, .clashVerge, .clashMac, .flClash, .mihomoParty].contains($0)
+        })
     }
 }
 
@@ -1856,6 +1880,7 @@ enum ClientTargetOrder {
         .egern,
         .clashMi,
         .karing,
+        .pharos,
         .clashVerge,
         .clashMac,
         .flClash,

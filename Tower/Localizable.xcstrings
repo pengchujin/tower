@@ -33235,6 +33235,100 @@
         }
       }
     },
+    "Pharos Pro 目前只公开了安装模块的 URL Scheme，没有完整配置的一键导入。点击下方按钮会打开系统文件分享，可直接选 Pharos Pro，或存到“文件”后在 Pharos Pro 的配置页导入；也可以在“局域网共享”中复制订阅链接。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُعلن Pharos Pro حتى الآن إلا عن URL Scheme لتثبيت الوحدات، ولا يوجد استيراد بنقرة واحدة للتكوين الكامل. يفتح الزر أدناه مشاركة الملفات في النظام: اختر Pharos Pro مباشرةً، أو احفظ الملف في «الملفات» ثم استورده من صفحة التكوينات في Pharos Pro؛ ويمكنك أيضًا نسخ رابط الاشتراك من «المشاركة عبر الشبكة المحلية»."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro veröffentlicht bisher nur ein URL-Schema zum Installieren von Modulen, keinen Ein-Tipp-Import vollständiger Konfigurationen. Die Schaltfläche unten öffnet das Teilen-Menü: Wähle direkt Pharos Pro oder sichere die Datei in „Dateien“ und importiere sie auf der Konfigurationsseite von Pharos Pro. Du kannst auch unter „Lokale Netzwerkfreigabe“ einen Abo-Link kopieren."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro only publishes a URL scheme for installing modules, not a one-tap import for full configurations. The button below opens the system share sheet: pick Pharos Pro directly, or save to Files and import it on Pharos Pro's configuration page. You can also copy a subscription link from Local Network Sharing."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro solo publica un URL Scheme para instalar módulos, no una importación con un toque de configuraciones completas. El botón de abajo abre la hoja para compartir del sistema: elige Pharos Pro directamente o guarda el archivo en Archivos e impórtalo en la página de configuraciones de Pharos Pro. También puedes copiar un enlace de suscripción desde «Uso compartido en la red local»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro ne publie qu'un URL Scheme pour installer des modules, pas d'import en un geste des configurations complètes. Le bouton ci-dessous ouvre la feuille de partage du système : choisissez directement Pharos Pro, ou enregistrez le fichier dans Fichiers puis importez-le depuis la page des configurations de Pharos Pro. Vous pouvez aussi copier un lien d'abonnement depuis « Partage sur le réseau local »."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro baru memublikasikan URL Scheme untuk memasang modul, belum ada impor sekali ketuk untuk konfigurasi lengkap. Tombol di bawah membuka lembar berbagi sistem: pilih Pharos Pro langsung, atau simpan ke File lalu impor di halaman konfigurasi Pharos Pro. Anda juga bisa menyalin tautan langganan dari \"Berbagi jaringan lokal\"."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro が公開している URL Scheme はモジュールのインストール用だけで、完全な構成のワンタップ読み込みはありません。下のボタンでシステムの共有シートが開きます。Pharos Pro を直接選ぶか、「ファイル」に保存して Pharos Pro の構成ページから読み込んでください。「ローカルネットワーク共有」で購読リンクをコピーすることもできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro는 모듈 설치용 URL Scheme만 공개했으며 전체 구성을 한 번에 가져오는 기능은 없습니다. 아래 버튼을 누르면 시스템 공유 시트가 열립니다. Pharos Pro를 바로 선택하거나 '파일'에 저장한 뒤 Pharos Pro의 구성 페이지에서 가져오세요. '로컬 네트워크 공유'에서 구독 링크를 복사할 수도 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Pharos Pro só publica um URL Scheme para instalar módulos, não uma importação com um toque de configurações completas. O botão abaixo abre a planilha de compartilhamento do sistema: escolha o Pharos Pro diretamente ou salve em Arquivos e importe na página de configurações do Pharos Pro. Você também pode copiar um link de assinatura em \"Compartilhamento na rede local\"."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro публикует URL Scheme только для установки модулей, импорта полной конфигурации в одно касание нет. Кнопка ниже открывает системное меню «Поделиться»: выберите Pharos Pro напрямую или сохраните файл в «Файлы» и импортируйте его на странице конфигураций Pharos Pro. Также можно скопировать ссылку подписки в разделе «Общий доступ в локальной сети»."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro เผยแพร่ URL Scheme สำหรับติดตั้งโมดูลเท่านั้น ยังไม่มีการนำเข้าการกำหนดค่าแบบเต็มด้วยการแตะครั้งเดียว ปุ่มด้านล่างจะเปิดแผ่นแชร์ของระบบ: เลือก Pharos Pro ได้โดยตรง หรือบันทึกลงในแอปไฟล์แล้วนำเข้าที่หน้าการกำหนดค่าของ Pharos Pro และยังคัดลอกลิงก์การสมัครรับจาก \"การแชร์ผ่านเครือข่ายภายใน\" ได้ด้วย"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro yalnızca modül yüklemek için bir URL Scheme yayımlıyor; tam yapılandırmayı tek dokunuşla içe aktarma yok. Aşağıdaki düğme sistem paylaşım sayfasını açar: Doğrudan Pharos Pro'yu seçin veya dosyayı Dosyalar'a kaydedip Pharos Pro'nun yapılandırma sayfasından içe aktarın. \"Yerel ağ paylaşımı\"ndan abonelik bağlantısı da kopyalayabilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro mới chỉ công bố URL Scheme để cài mô-đun, chưa có nhập cấu hình đầy đủ bằng một chạm. Nút bên dưới mở bảng chia sẻ của hệ thống: chọn trực tiếp Pharos Pro, hoặc lưu vào Tệp rồi nhập ở trang cấu hình của Pharos Pro. Bạn cũng có thể sao chép liên kết đăng ký trong \"Chia sẻ mạng cục bộ\"."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro 目前只公开了安装模块的 URL Scheme，没有完整配置的一键导入。点击下方按钮会打开系统文件分享，可直接选 Pharos Pro，或存到“文件”后在 Pharos Pro 的配置页导入；也可以在“局域网共享”中复制订阅链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pharos Pro 目前只公開了安裝模組的 URL Scheme，沒有完整設定的一鍵匯入。點擊下方按鈕會打開系統檔案分享，可直接選 Pharos Pro，或存到「檔案」後在 Pharos Pro 的設定頁匯入；也可以在「區域網路共享」中複製訂閱連結。"
+          }
+        }
+      }
+    },
     "导出使用": {
       "localizations": {
         "ar": {

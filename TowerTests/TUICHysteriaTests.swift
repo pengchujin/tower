@@ -307,7 +307,7 @@ final class TUICHysteriaTests: XCTestCase {
     func testTUICSupportMatchesWhatEachClientImplements() {
         let supported: Set<ClientTarget> = [
             .surge, .surgeMac, .shadowrocket, .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing,
-            .hiddify, .egern, .singBox
+            .pharos, .hiddify, .egern, .singBox
         ]
         for target in ClientTarget.allCases {
             XCTAssertEqual(
@@ -322,7 +322,7 @@ final class TUICHysteriaTests: XCTestCase {
         // Surge, Loon, Quantumult X and Egern all ship Hysteria 2 but never
         // shipped Hysteria 1.
         let supported: Set<ClientTarget> = [
-            .shadowrocket, .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .hiddify, .singBox
+            .shadowrocket, .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos, .hiddify, .singBox
         ]
         for target in ClientTarget.allCases {
             XCTAssertEqual(
@@ -951,7 +951,7 @@ final class MASQUEConnectIPTests: XCTestCase {
         let node = try XCTUnwrap(parser.parse(data: Data(yaml.utf8)).nodes.first)
         XCTAssertFalse(node.usesReality)
         XCTAssertEqual(node.masque?.dns, ["1.1.1.1", "8.8.8.8"])
-        let supported: Set<ClientTarget> = [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .shadowrocket]
+        let supported: Set<ClientTarget> = [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .pharos, .shadowrocket]
         for target in ClientTarget.allCases {
             let result = ConfigurationGenerator().generate(nodes: [node], preset: RulePreset.builtIns[0], target: target)
             XCTAssertEqual(result.supportedNodeCount, supported.contains(target) ? 1 : 0, target.name)

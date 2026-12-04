@@ -76,7 +76,7 @@ struct ConfigurationGenerator {
         let regionGroups = makeRegionGroups(nodes: supported, countryCodes: countryCodes)
         let content: String
         switch target {
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing:
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos:
             content = clash(
                 nodes: supported,
                 inlineNodes: inlineNodes,
@@ -391,7 +391,7 @@ struct ConfigurationGenerator {
         }
         let content: String
         switch target {
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing:
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos:
             content = clashScheme(
                 scheme,
                 groups: resolved,
@@ -509,7 +509,7 @@ struct ConfigurationGenerator {
         case .egern: return kind == "hash" ? "hash" : kind == "round-robin" ? "round_robin" : nil
         case .clash, .clashMi:
             return kind == "hash" ? "consistent-hashing" : ["round-robin", "sticky-sessions"].contains(kind) ? kind : nil
-        case .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty: return kind == "hash" ? "consistent-hashing" : kind == "round-robin" ? kind : nil
+        case .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .pharos: return kind == "hash" ? "consistent-hashing" : kind == "round-robin" ? kind : nil
         default: return nil
         }
     }
@@ -566,7 +566,7 @@ struct ConfigurationGenerator {
         case ("quanx", .quanx): return ["alive-checking"]
         case ("clash", .clash), ("clash", .clashMi):
             return ["lazy", "timeout", "max-failed-times", "exclude-filter", "exclude-type", "disable-udp"]
-        case ("clash", .clashApple), ("clash", .clashVerge), ("clash", .clashMac), ("clash", .flClash), ("clash", .mihomoParty): return ["lazy", "timeout"]
+        case ("clash", .clashApple), ("clash", .clashVerge), ("clash", .clashMac), ("clash", .flClash), ("clash", .mihomoParty), ("clash", .pharos): return ["lazy", "timeout"]
         case ("egern", .egern): return ["timeout", "flatten", "block_quic"]
         case ("sing-box", .singBox), ("sing-box", .hiddify):
             return ["idle_timeout", "interrupt_exist_connections"]
@@ -650,9 +650,9 @@ struct ConfigurationGenerator {
             switch group.kind {
             case .select, .urlTest: return true
             case .smart: return [.surge, .surgeMac, .egern].contains(target)
-            case .fallback: return [.surge, .surgeMac, .quanx, .clash, .clashMi, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .loon, .egern, .shadowrocket].contains(target)
+            case .fallback: return [.surge, .surgeMac, .quanx, .clash, .clashMi, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .pharos, .loon, .egern, .shadowrocket].contains(target)
             case .loadBalance: return loadBalanceAlgorithm(group.algorithm, target: target) != nil
-            case .relay: return [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty].contains(target) || (target == .loon && group.sourceType == "chain")
+            case .relay: return [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .pharos].contains(target) || (target == .loon && group.sourceType == "chain")
             case .conditional: return validConditional(group, target: target)
             case .unsupported: return false
             }
@@ -806,7 +806,7 @@ struct ConfigurationGenerator {
                     .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 content = Data(links.joined(separator: "\n").utf8).base64EncodedString()
             }
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing:
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos:
             content = "proxies:\n" + (supported.isEmpty
                 ? "  []\n"
                 : supported.map { clashNode($0, target: target) }.joined(separator: "\n") + "\n")
@@ -932,7 +932,7 @@ struct ConfigurationGenerator {
             guard node.hasSupportedMASQUEFields else { return false }
             switch node.masque?.mode {
             case .keyConnectIP:
-                guard [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .shadowrocket].contains(target) else { return false }
+                guard [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .pharos, .shadowrocket].contains(target) else { return false }
             case .basicConnectIP:
                 // An explicit override (tests, a future version preference)
                 // can enable the 1.15 endpoint before sing-box MT ships it.
@@ -992,7 +992,8 @@ struct ConfigurationGenerator {
         // Reality for these kinds; the YAML loads and then connects with plain
         // TLS to the borrowed SNI. Clash Mi users reported exactly 07/09/10
         // failing, and a mihomo 1.19.31 run reproduces it.
-        if [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target),
+        // Pharos Pro imports the same mihomo YAML, so it gets the same guard.
+        if [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .pharos].contains(target),
            node.usesReality, [.anytls, .socks5, .http].contains(node.kind) { return false }
         // Only Loon's VMess, VLESS, Trojan and AnyTLS take `public-key`. Its
         // SOCKS5 and HTTP(S) proxies have no Reality field. Karing's sing-box
@@ -1007,7 +1008,7 @@ struct ConfigurationGenerator {
         if node.kind == .socks5, node.tls, !node.usesReality,
            let sni = node.sni?.trimmingCharacters(in: .whitespacesAndNewlines), !sni.isEmpty,
            sni.lowercased() != node.server.lowercased(),
-           [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) { return false }
+           [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .pharos].contains(target) { return false }
         // Native SS-over-TLS (no plugin, no simple-obfs) has a field only in
         // Shadowrocket (`tls: true`) and Quantumult X (`obfs=over-tls`). Every
         // other writer — Surge, Loon, Stash, mihomo, sing-box, URI lists —
@@ -1325,6 +1326,11 @@ struct ConfigurationGenerator {
             return ["ws", "http", "h2", "grpc"].contains(transport)
         case .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi:
             if transport == "xhttp" { return node.kind == .vless }
+            return ["ws", "http", "h2", "grpc", "httpupgrade"].contains(transport)
+        case .pharos:
+            // Pharos Pro runs XHTTP through its own `type: xray` plugin
+            // (1.8.6 build 41), not a mihomo `network: xhttp` VLESS, so XHTTP
+            // is skipped rather than written in a shape it never announced.
             return ["ws", "http", "h2", "grpc", "httpupgrade"].contains(transport)
         case .karing:
             // Karing converts Clash YAML into its own sing-box core. On device
@@ -1681,7 +1687,7 @@ struct ConfigurationGenerator {
 
         guard let finalGroup = plan.finalGroupName else { return output }
         switch target {
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing: output += "\(indent)MATCH,\(finalGroup)\n"
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos: output += "\(indent)MATCH,\(finalGroup)\n"
         case .quanx: output += "\(indent)final, \(finalGroup)\n"
         default: output += "\(indent)FINAL,\(finalGroup)\n"
         }
@@ -1797,14 +1803,16 @@ struct ConfigurationGenerator {
         components.scheme = "https"
         if components.percentEncodedPath.isEmpty { components.percentEncodedPath = "/dns-query" }
         let https = components.string ?? value
-        return RoutingRuleCapabilities.mihomoTargets.contains(target) && target != .karing ? https + "#h3=true" : https
+        // Pharos Pro has not documented mihomo's `#h3=true` suffix either.
+        return RoutingRuleCapabilities.mihomoTargets.contains(target) && ![.karing, .pharos].contains(target) ? https + "#h3=true" : https
     }
 
     /// Clients that take mihomo's `#<proxy>&ecs=` nameserver suffix. Karing
     /// embeds mihomo but documents neither it nor the TUN block. The "Clash"
     /// app has its own documentation (clash.md) on a mihomo 1.19.33-derived
     /// core with `ecs-override`; its DNS page says Apple platforms run the
-    /// profile as written and only replace system/dhcp sources.
+    /// profile as written and only replace system/dhcp sources. Pharos Pro
+    /// publishes no DNS documentation, so like Karing it is left out.
     static let clashStrictDNSTargets: Set<ClientTarget> = [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi]
     private static let clashTUNTargets = clashStrictDNSTargets
 
@@ -2728,7 +2736,7 @@ struct ConfigurationGenerator {
                 // independent of user-defined policy names and global DNS reachability.
                 // Stash shares this writer but remains gated off in writes/supports.
                 let defaultRemoteDNS = [.clash, .clashApple, .clashVerge, .clashMac,
-                                        .flClash, .mihomoParty, .clashMi].contains(target)
+                                        .flClash, .mihomoParty, .clashMi, .pharos].contains(target)
                 let remoteDNS = options.remoteDNSResolve ?? (defaultRemoteDNS ? true : nil)
                 if let remoteDNS { values.append("    remote-dns-resolve: \(remoteDNS)") }
                 let dns = options.dns ?? (remoteDNS == true ? ["1.1.1.1", "8.8.8.8"] : nil)
@@ -4178,7 +4186,7 @@ struct ConfigurationGenerator {
     private func mappedRule(_ rule: String, policy: RulePolicy, target: ClientTarget) -> String? {
         let policyName: String
         switch target {
-        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing: policyName = clashPolicyName(policy)
+        case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos: policyName = clashPolicyName(policy)
         case .quanx: policyName = quanXPolicyName(policy)
         default: policyName = surgePolicyName(policy)
         }

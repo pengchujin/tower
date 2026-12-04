@@ -83,6 +83,7 @@ App 和本仓库不再包含 Self-Configuration 的配置、规则列表或图�
 | `ClientEgern` | Egern | BYTE CROSSING LTD |
 | `ClientClashMi` | Clash Mi | Supernova Nebula LLC |
 | `ClientKaring` | Karing | Supernova Nebula LLC |
+| `ClientPharos` | Pharos Pro | Kuaizhu Technology Limited Co., Ltd |
 | `ClientClashVerge` | Clash Verge Rev | Clash Verge Rev contributors |
 | `ClientClashMac` | ClashMac | ClashMac developers |
 | `ClientFlClash` | FlClash | FlClash contributors |
@@ -96,7 +97,7 @@ README 使用的 `docs/images/clients/*.png` 是上述图标的展示副本（�
 
 ## 客户端配置格式
 
-塔台生成 Surge、Clash/Stash/Clash Mi/Karing、Shadowrocket、Loon、Quantumult X、Hiddify/sing-box MT 和 Egern 七类配置。这些格式的规范归各自客户端的开发者所有，本项目仅按其公开文档生成配置文件，不包含、不修改、不分发任何客户端软件。
+塔台生成 Surge、Clash/Stash/Clash Mi/Karing/Pharos Pro、Shadowrocket、Loon、Quantumult X、Hiddify/sing-box MT 和 Egern 七类配置。这些格式的规范归各自客户端的开发者所有，本项目仅按其公开文档生成配置文件，不包含、不修改、不分发任何客户端软件。
 
 FlClash 图标取自 [官方项目 assets/images/icon.png](https://github.com/chen08209/FlClash/blob/main/assets/images/icon.png)，仅用于标识对应客户端。
 

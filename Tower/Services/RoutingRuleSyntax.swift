@@ -90,7 +90,7 @@ enum RoutingRuleSyntax {
 }
 
 enum RoutingRuleCapabilities {
-    static let mihomoTargets: Set<ClientTarget> = [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing]
+    static let mihomoTargets: Set<ClientTarget> = [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos]
     static let compiledTargets = mihomoTargets.union(surgeTargets).union([.clash, .loon, .shadowrocket])
     static let surgeTargets: Set<ClientTarget> = [.surge, .surgeMac]
     static let common: Set<String> = ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "IP-CIDR", "IP-CIDR6", "IP-ASN", "GEOIP", "PROCESS-NAME", "SRC-PORT", "IN-PORT"]

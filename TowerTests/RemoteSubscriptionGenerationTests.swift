@@ -6,7 +6,7 @@ final class RemoteSubscriptionGenerationTests: XCTestCase {
 
     func testCapabilityMatrixOnlyIncludesEmbeddedRemoteSourceFormats() {
         let supported: Set<ClientTarget> = [
-            .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing,
+            .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos,
             .surge, .surgeMac, .loon, .quanx, .egern,
         ]
 

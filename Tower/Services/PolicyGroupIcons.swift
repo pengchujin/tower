@@ -101,9 +101,11 @@ struct PolicyGroupIconCatalog: Sendable {
 enum PolicyGroupIconSupport {
     static let writesIcons: Set<ClientTarget> = [
         .surge, .surgeMac, .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi,
-        .quanx, .loon, .egern
+        .pharos, .quanx, .loon, .egern
     ]
-    static let drawsIcons: Set<ClientTarget> = [.surge, .surgeMac, .clash, .clashApple, .clashVerge, .quanx, .loon, .egern]
+    /// Pharos Pro draws a group's `icon` (1.8.6 build 28, SVG from 1.8.8
+    /// build 83, and build 140 fixed icons falling back to the emoji).
+    static let drawsIcons: Set<ClientTarget> = [.surge, .surgeMac, .clash, .clashApple, .clashVerge, .pharos, .quanx, .loon, .egern]
     static let parameterKey = "tower-icon"
     static let circleIcons: Set<ClientTarget> = [.quanx]
     /// Surge already draws the flag a region group's name starts with in the

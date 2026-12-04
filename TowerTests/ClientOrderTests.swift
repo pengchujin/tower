@@ -89,6 +89,7 @@ final class ClientOrderTests: XCTestCase {
             .client(.egern),
             .client(.clashMi),
             .client(.karing),
+            .client(.pharos),
         ])
     }
 
@@ -143,7 +144,7 @@ final class ClientOrderTests: XCTestCase {
         XCTAssertEqual(order[8], .singBox)
         XCTAssertEqual(
             order.filter { $0 != .singBox && $0 != .anywhere }.map(\.rawValue),
-            customOrder + ["clash-mi", "karing", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
+            customOrder + ["clash-mi", "karing", "pharos", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
         )
     }
 
@@ -163,7 +164,7 @@ final class ClientOrderTests: XCTestCase {
 
         XCTAssertEqual(
             ClientTargetOrder.normalized(rawValues: customOrder).map(\.rawValue),
-            Array(customOrder.prefix(3)) + ["anywhere"] + Array(customOrder.dropFirst(3)) + ["clash-mi", "karing", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
+            Array(customOrder.prefix(3)) + ["anywhere"] + Array(customOrder.dropFirst(3)) + ["clash-mi", "karing", "pharos", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
         )
     }
 
@@ -180,7 +181,7 @@ final class ClientOrderTests: XCTestCase {
         XCTAssertEqual(migrated[4], .singBox)
         XCTAssertEqual(
             migrated.filter { $0 != .singBox && $0 != .anywhere }.map(\.rawValue),
-            customOrder.filter { $0 != "sing-box" } + ["clash-mi", "karing", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
+            customOrder.filter { $0 != "sing-box" } + ["clash-mi", "karing", "pharos", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
         )
     }
 
@@ -266,7 +267,7 @@ final class ClientOrderTests: XCTestCase {
         XCTAssertEqual(model.exportDestinationOrder[2], .lanSharing)
         XCTAssertEqual(
             model.clientOrder.map(\.rawValue),
-            Array(customOrder.prefix(9)) + ["anywhere"] + Array(customOrder.dropFirst(9)) + ["clash-mi", "karing", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
+            Array(customOrder.prefix(9)) + ["anywhere"] + Array(customOrder.dropFirst(9)) + ["clash-mi", "karing", "pharos", "clash-verge", "clashmac", "flclash", "mihomo-party", "surge-mac"]
         )
     }
 
@@ -305,6 +306,7 @@ final class ClientOrderTests: XCTestCase {
             .client(.egern),
             .client(.clashMi),
             .client(.karing),
+            .client(.pharos),
         ])
     }
 

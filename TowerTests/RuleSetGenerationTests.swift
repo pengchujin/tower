@@ -811,7 +811,7 @@ final class RuleSetGenerationTests: XCTestCase {
             ).content
 
             switch target {
-            case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .surge, .surgeMac, .shadowrocket, .loon:
+            case .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .pharos, .surge, .surgeMac, .shadowrocket, .loon:
                 XCTAssertTrue(content.contains("DOMAIN-SUFFIX,example.com,Proxy"), "\(target.name): \(content)")
             case .quanx:
                 XCTAssertTrue(content.contains("host-suffix, example.com, Proxy"), content)

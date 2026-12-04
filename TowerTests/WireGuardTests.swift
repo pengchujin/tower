@@ -97,7 +97,7 @@ final class WireGuardTests: XCTestCase {
     func testWireGuardSupportMatrixMatchesFormatsThatCanCarryIt() {
         let supported: Set<ClientTarget> = [
             .surge, .surgeMac, .shadowrocket, .clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing,
-            .loon, .hiddify, .egern, .v2box, .singBox
+            .pharos, .loon, .hiddify, .egern, .v2box, .singBox
         ]
         XCTAssertEqual(Set(ClientTarget.allCases.filter { $0.supports(.wireguard) }), supported)
     }

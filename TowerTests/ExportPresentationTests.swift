@@ -249,7 +249,7 @@ final class ExportPresentationTests: XCTestCase {
         XCTAssertNotNil(UIImage(named: "ClientKaring"))
         XCTAssertTrue(karing.supportsDirectImport(mode: .fullConfiguration))
 
-        XCTAssertEqual(Array(ClientTargetOrder.defaultOrder.suffix(7)), [.clashMi, .karing, .clashVerge, .clashMac, .flClash, .mihomoParty, .surgeMac])
+        XCTAssertEqual(Array(ClientTargetOrder.defaultOrder.suffix(8)), [.clashMi, .karing, .pharos, .clashVerge, .clashMac, .flClash, .mihomoParty, .surgeMac])
     }
 
     func testV2BoxOnlyOffersNodeSubscription() throws {

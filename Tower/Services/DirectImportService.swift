@@ -71,6 +71,12 @@ struct ClientImportURLBuilder {
             value = "flclash://install-config?url=\(encodedURL)"
         case .clashMac:
             throw DirectImportError.unsupportedTarget(target)
+        case .pharos:
+            // Pharos Pro 1.8.8 (TF build 144, App Store 2026-12-02) imports a
+            // profile from `pharos://install-config` (t.me/Pharos_x_Announcements/297).
+            // The notes give no parameters; `url=`, the Clash-family
+            // convention, imported the profile on a device (2026-12-04).
+            value = "pharos://install-config?url=\(encodedURL)"
         case .clashApple:
             value = "clashmeta://install-config?url=\(encodedURL)"
         case .clashMi:

@@ -4367,7 +4367,11 @@ final class AppModel {
             }
             // Upgrade the previous Mac default without overwriting a custom order.
             let previousFront: [ClientTarget] = [.shadowrocket, .surgeMac, .clashVerge, .clashMac, .flClash, .mihomoParty]
-            let previousDefault = previousFront + ClientTargetOrder.defaultOrder.filter { !previousFront.contains($0) }
+            // Targets added after that default (Pharos Pro) are appended by
+            // `normalized`, so they sit at the end of the order being compared.
+            let previousDefault = previousFront
+                + ClientTargetOrder.defaultOrder.filter { !previousFront.contains($0) && $0 != .pharos }
+                + [.pharos]
             if clientOrder == previousDefault {
                 clientOrder = ClientPlatform.mac.defaultOrder
             }

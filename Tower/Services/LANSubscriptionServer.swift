@@ -48,6 +48,9 @@ enum LANSubscriptionFormat: String, CaseIterable, Identifiable, Equatable {
     case singBox = "sing-box"
     case hiddify
     case egern
+    /// Pharos Pro reads Clash.Meta YAML but not every mihomo extension, so it
+    /// gets its own generator instead of the Clash Mi dialect `clash` serves.
+    case pharos
     /// Base64 list of standard share links (`vmess://`, `vless://`…), the
     /// subscription body v2rayNG, v2rayN and V2Box read. They cannot parse a
     /// Clash or sing-box profile: v2rayNG imported zero nodes from one.
@@ -71,6 +74,7 @@ enum LANSubscriptionFormat: String, CaseIterable, Identifiable, Equatable {
         case .singBox: .singBox
         case .hiddify: .hiddify
         case .egern: .egern
+        case .pharos: .pharos
         case .v2ray: .v2box
         }
     }
@@ -93,6 +97,7 @@ enum LANSubscriptionFormat: String, CaseIterable, Identifiable, Equatable {
         case .singBox: "Sing-box"
         case .hiddify: "Hiddify"
         case .egern: "Egern"
+        case .pharos: "Pharos Pro"
         case .v2ray: "V2Box / v2rayNG / v2rayN"
         }
     }
@@ -112,6 +117,7 @@ enum LANSubscriptionFormat: String, CaseIterable, Identifiable, Equatable {
         case .singBox: "ClientSingBox"
         case .hiddify: "ClientHiddify"
         case .egern: "ClientEgern"
+        case .pharos: "ClientPharos"
         case .v2ray: "ClientV2Box"
         }
     }
@@ -141,6 +147,7 @@ enum LANSubscriptionFormat: String, CaseIterable, Identifiable, Equatable {
         switch target {
         case .clash: self = .stash
         case .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing: self = .clash
+        case .pharos: self = .pharos
         case .surge, .surgeMac: self = .surge
         case .shadowrocket: self = .shadowrocket
         case .loon: self = .loon
@@ -177,6 +184,7 @@ enum LANSubscriptionTargetResolver {
         if agent.contains("sing-box") || agent.contains("singbox") { return .singBox }
         if agent.contains("stash") { return .stash }
         if agent.contains("karing") { return .clash }
+        if agent.contains("pharos") { return .pharos }
         if agent.contains("openclash") || agent.contains("nikki") || agent.contains("clash") || agent.contains("mihomo") || agent.contains("stash") { return .clash }
         if agent.contains("surfboard") { return .surfboard }
         if agent.contains("surge") { return .surge }
@@ -198,6 +206,7 @@ enum LANSubscriptionTargetResolver {
         "clash-mi": .clash,
         "clashmi": .clash,
         "karing": .clash,
+        "pharos": .pharos,
         "clash-verge": .clash,
         "clashverge": .clash,
         "clashmac": .clash,

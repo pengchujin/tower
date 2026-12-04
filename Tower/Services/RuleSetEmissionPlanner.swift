@@ -223,7 +223,7 @@ struct RuleSetEmissionPlanner {
                 // it; the declaration only says what the source expected.
                 let provider = RuleResourceContent.provider(ruleset.provider, for: lines)
                 if preferRuleSets, ruleset.options == nil, ruleset.provider == nil,
-                   [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target),
+                   [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .pharos].contains(target),
                    let optimized = optimizedClashEntries(
                     resource: ruleset.resource,
                     sourceURL: url,
@@ -368,7 +368,8 @@ struct RuleSetEmissionPlanner {
 
     /// Karing is left out: its core is sing-box, which has no MRS reader.
     /// Stash reads domain and ipcidr MRS since 3.1.0 (stash.wiki/en/rules/rule-set).
-    private static let mrsTargets: Set<ClientTarget> = [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi]
+    /// Pharos Pro reads MRS rule sets (1.8.6 build 28 fixed their matching).
+    private static let mrsTargets: Set<ClientTarget> = [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .pharos]
 
     /// MRS supports compact domain and CIDR tries, not the mixed `classical`
     /// grammar used by ACL4SSR. Tower therefore emits verified binary slices
@@ -497,7 +498,9 @@ struct RuleSetEmissionPlanner {
             // for client validation; do not claim Surge sniffing semantics.
             guard linesAreClassical(lines, allowedTypes: Self.clashRuleTypes, allowExtendedMatching: true) else { return nil }
             return isClashProviderYAML ? .clashProviderYAML : .classicalText
-        case .karing:
+        case .karing, .pharos:
+            // Neither is known to tolerate Surge's `extended-matching` flag in
+            // a provider, so such lists are inlined for them.
             guard linesAreClassical(lines, allowedTypes: Self.clashRuleTypes) else { return nil }
             return isClashProviderYAML ? .clashProviderYAML : .classicalText
         case .surge, .surgeMac:

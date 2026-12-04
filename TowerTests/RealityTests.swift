@@ -307,7 +307,8 @@ final class ArgoSBXRealityTests: XCTestCase {
         let node = try XCTUnwrap(parser.parseURI(argoLink))
         XCTAssertNil(node.realitySupportsX25519MLKEM768)
         XCTAssertTrue(node.usesVLESSMLKEMEncryption)
-        for target in RoutingRuleCapabilities.mihomoTargets where target != .karing {
+        // Pharos Pro skips VLESS Encryption nodes altogether (PharosTests).
+        for target in RoutingRuleCapabilities.mihomoTargets where ![.karing, .pharos].contains(target) {
             let content = generator.generate(nodes: [node], preset: preset, target: target).content
             XCTAssertTrue(content.contains("      support-x25519mlkem768: true"), target.name)
             XCTAssertTrue(content.contains("    servername: cover.example.com") || content.contains("    servername: \"cover.example.com\""), target.name)

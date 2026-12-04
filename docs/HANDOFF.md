@@ -88,6 +88,18 @@
 - `docs/releases/<版本>.md` 仍是整个版本的完整更新日志，按构建分段累积，不受上面影响。
 - v1.0.31-75 的正文已按此用 `gh release edit` 更新（用户确认，2026-11-14），附件、Latest 不变；72–74 保持原样。
 
+## 未发布：Pharos Pro（iOS）支持（2026-11-18，issue #55）
+
+- **调研**：Pharos Pro（App Store 1456610173，开发者 Kuaizhu Technology，iOS 15+）导入 Clash.Meta YAML。官网 pharospro.com 已是待售域名，没有协议表、DNS 文档或配置导入 Scheme；依据是 App Store 描述和 TF 公告频道 [@Pharos_x_Announcements](https://t.me/s/Pharos_x_Announcements)（2018–2026 共 260 条）。公告里的要点：MRS / rule-set / geosite（1.8.6 build 25、28）、代理集合 UI（1.8.7 build 22）、策略组 `icon`（build 28；1.8.8 build 83 支持 SVG，build 140 修复图标退回 Emoji）、WireGuard（1.8.0 build 11）、mieru / AnyTLS（1.8.6 build 24）、SSH / Tailscale / OpenVPN / GostRelay / MASQUE / Sudoku / TrustTunnel（1.8.8 build 19）、XHTTP 走自家 `type: xray` 插件（1.8.6 build 41）、Tailscale 在首页登录（1.8.8 build 78）。当时唯一公开的 Scheme 是 `pharos://install-module?url=`（装 Surge / Loon / QuanX 模块）；1.8.8 TF 144（2026-11-26，[@Pharos_x_Announcements/297](https://t.me/Pharos_x_Announcements/297)）加了 `pharos://install-config`，App Store 1.8.8 于 2026-12-02 上架。
+- **实现**：新增 `ClientTarget.pharos`（raw `pharos`，显示「Pharos Pro」，副标题 Clash.Meta YAML，图标取自 iTunes Search API 缩到 180px）。按 mihomo 系处理规则方言（`RoutingRuleCapabilities.mihomoTargets`）、MRS 引用、relay / fallback / load-balance、Reality 跳过规则、MASQUE 密钥 CONNECT-IP 和策略组图标（`drawsIcons`，名字去掉 Emoji）。保守的地方：
+  - 协议白名单只写公告提过的：SS（含 simple-obfs）、SSR、VMess、VLESS、Trojan、HTTP、SOCKS5、Hysteria、Hysteria 2、TUIC、AnyTLS、WireGuard、SSH、MASQUE、TrustTunnel；Snell 从未提过，跳过。
+  - VLESS XHTTP、VLESS Encryption、v2ray-plugin、ShadowTLS 都跳过（XHTTP 走它自己的插件，其余没有证据）。
+  - DNS 不写 mihomo 的 `#h3=true`、`#<组>&ecs=` 后缀和 TUN 段（不在 `clashStrictDNSTargets`），按标准保护写；因此行尾 `GEOIP` 照常带 `no-resolve`。
+  - 不写 inline 规则集；带 Surge `extended-matching` 的列表像 Karing 一样内联，不远程引用；Tailscale 跳过并提示。
+- **导入**（2026-12-04 改）：一键导入走 `pharos://install-config?url=<127.0.0.1 临时地址>`，与其他客户端一样 3 分钟失效，打不开时回退文件分享。公告没写参数名，`url=` 是 Clash 系惯例，2026-12-04 真机一键导入成功。局域网新增 `LANSubscriptionFormat.pharos`（生成目标 `.pharos`，不用 Clash Mi 方言）；UA 含 `pharos` 时在通用 `clash` 之前识别，也接受 `target=pharos`。
+- **顺序与可见**：排在 Karing 之后；手机默认显示，Mac 默认隐藏（只在 iPhone / iPad 上架）。已有用户的顺序里它追加在末尾；Mac「上一版默认顺序」迁移的比对也把它放在末尾。
+- **验证**：新增 `PharosTests`（8 项）；客户端顺序、文件导出、TUIC / Hysteria 1 / WireGuard / MASQUE、代理集合、嵌套策略 Emoji 等写死列表已补上 Pharos。完整 TowerTests：1428 项 XCTest（9 跳过、0 失败）、106 项 Swift Testing 通过。待真机项见 TODO #55。
+
 ## 未发布：安卓扫局域网二维码排查与 v2rayNG 支持（2026-11-16）
 
 - 用户反馈安卓（如 FlClash）扫塔台局域网二维码无法添加。小米 17 Pro（Android 17）实测：二维码本身没问题（zbar 独立解码、FlClash 都能识别），原因是 Android 17 的「本地网络」权限 `ACCESS_LOCAL_NETWORK`。targetSdk 37 的客户端（FlClash 0.9.3、sing-box SFA 1.14.4、v2rayNG 2.3.15）默认未授予，局域网请求被系统丢弃：FlClash 20 秒后 `receiveTimeout`，SFA 卡在「创建」，塔台收不到任何连接。授权后都能从同一张码导入。FlClash 只在「从手机发送」和启动服务时申请这项权限，用链接 / 扫码添加配置时不申请。targetSdk 35 的 Clash Meta for Android、Clash Mi 由系统自动授予，不受影响。塔台侧无法绕过；用户的解决办法是系统设置 → 应用 → 该客户端 → 权限管理 → **附近设备** → 允许（小米系统里局域网权限归在这一项）。
