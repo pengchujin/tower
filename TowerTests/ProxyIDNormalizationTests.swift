@@ -196,9 +196,9 @@ final class QuanXCertificatePolicyTests: XCTestCase {
     }
 }
 
-/// Quantumult X has no `hysteria2=` server type. Its sample.conf documents
-/// ss2022, REALITY, vless-flow and AnyTLS but no Hysteria at all, and writing
-/// the line fails the entire import with "配置文件语法错误, line 159".
+/// Quantumult X 1.9.0 (2026-12-03) writes Hysteria 2. sample.conf has no
+/// Hysteria yet; the keys follow the TestFlight notes (t.me/QuanXNews/447,
+/// /452): `salamander-password` / `gecko-password`, one `port-hopping` range.
 final class QuanXHysteria2Tests: XCTestCase {
     private let generator = ConfigurationGenerator()
 
@@ -210,18 +210,71 @@ final class QuanXHysteria2Tests: XCTestCase {
         )
     }
 
-    func testQuanXDoesNotClaimToSupportIt() {
-        XCTAssertFalse(ClientTarget.quanx.supports(.hysteria2))
+    private func line(_ node: ProxyNode) -> String? {
+        generator.generate(nodes: [node], preset: RulePreset.builtIns[0], target: .quanx)
+            .content.split(separator: "\n").map(String.init).first { $0.hasPrefix("hysteria2=") }
     }
 
-    func testItIsSkippedAndCountedRatherThanWritten() {
-        let output = generator.generate(
-            nodes: [hysteria2], preset: RulePreset.builtIns[0], target: .quanx
-        )
+    func testQuanXSupportsIt() {
+        XCTAssertTrue(ClientTarget.quanx.supports(.hysteria2))
+    }
 
+    func testPlainNodeLine() throws {
+        let output = generator.generate(nodes: [hysteria2], preset: RulePreset.builtIns[0], target: .quanx)
+        XCTAssertEqual(output.supportedNodeCount, 1)
+        XCTAssertEqual(output.skippedNodeCount, 0)
+        let line = try XCTUnwrap(self.line(hysteria2))
+        XCTAssertEqual(
+            line,
+            "hysteria2=vpn.example.com:443, password=pw, tls-host=vpn.example.com, udp-relay=true, tls-verification=false, tag=TW 01"
+        )
+        XCTAssertFalse(line.contains("obfs"), line)
+        XCTAssertFalse(line.contains("over-tls"), line)
+    }
+
+    func testSalamanderAndGeckoAreNamedByTheKey() throws {
+        for type in ["salamander", "Gecko"] {
+            var node = hysteria2
+            node.obfs = type
+            node.obfsParam = "obfskey"
+            let line = try XCTUnwrap(self.line(node), type)
+            XCTAssertTrue(line.contains(", \(type.lowercased())-password=obfskey,"), line)
+            XCTAssertFalse(line.contains("obfs="), line)
+        }
+    }
+
+    func testUnknownObfuscatorAndShortPasswordAreSkipped() {
+        var unknown = hysteria2
+        unknown.obfs = "cloak"
+        unknown.obfsParam = "obfskey"
+        var short = hysteria2
+        short.obfs = "salamander"
+        short.obfsParam = "abc"
+        let output = generator.generate(nodes: [unknown, short], preset: RulePreset.builtIns[0], target: .quanx)
         XCTAssertEqual(output.supportedNodeCount, 0)
-        XCTAssertEqual(output.skippedNodeCount, 1)
+        XCTAssertEqual(output.skippedNodeCount, 2)
         XCTAssertFalse(output.content.contains("hysteria2="), output.content)
+    }
+
+    func testSinglePortHoppingRangeIsWritten() throws {
+        var node = hysteria2
+        node.portHopping = "20000-50000"
+        XCTAssertTrue(try XCTUnwrap(line(node)).contains(", port-hopping=20000-50000,"))
+    }
+
+    func testPortHoppingListIsLeftOutButTheNodeStays() throws {
+        var node = hysteria2
+        node.portHopping = "443,5000-6000"
+        let line = try XCTUnwrap(self.line(node))
+        XCTAssertFalse(line.contains("port-hopping"), line)
+    }
+
+    func testNameLineBreaksAreFolded() throws {
+        var node = hysteria2
+        node.name = "TW\nfinal, direct"
+        let line = try XCTUnwrap(self.line(node))
+        XCTAssertFalse(line.contains("\n"))
+        XCTAssertTrue(line.hasSuffix("tag=TW final， direct"), line)
     }
 
     func testOtherNodesStillExportAlongsideIt() {
@@ -234,12 +287,12 @@ final class QuanXHysteria2Tests: XCTestCase {
             nodes: [hysteria2, trojan], preset: RulePreset.builtIns[0], target: .quanx
         )
 
-        XCTAssertEqual(output.supportedNodeCount, 1)
-        XCTAssertEqual(output.skippedNodeCount, 1)
+        XCTAssertEqual(output.supportedNodeCount, 2)
         XCTAssertTrue(output.content.contains("trojan="), output.content)
+        XCTAssertTrue(output.content.contains("hysteria2="), output.content)
     }
 
-    func testTheClientsThatDoSupportItAreUnaffected() {
+    func testTheOtherClientsAreUnaffected() {
         for target in [ClientTarget.clash, .surge, .shadowrocket, .loon] {
             XCTAssertTrue(target.supports(.hysteria2), target.name)
             let output = generator.generate(
@@ -247,6 +300,11 @@ final class QuanXHysteria2Tests: XCTestCase {
             )
             XCTAssertEqual(output.supportedNodeCount, 1, target.name)
         }
+        var gecko = hysteria2
+        gecko.obfs = "gecko"
+        gecko.obfsParam = "obfskey"
+        let surge = generator.generate(nodes: [gecko], preset: RulePreset.builtIns[0], target: .surge)
+        XCTAssertEqual(surge.skippedNodeCount, 1)
     }
 
     func testQuanXStillSupportsAnyTLSWhichItsSampleDoesDocument() {

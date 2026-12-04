@@ -160,11 +160,16 @@ final class ProtocolFilterTests: XCTestCase {
             ProxyNode(kind: .vless, name: "VLESS", server: "d.example.com", port: 443, uuid: "u", rawURI: "vless://d")
         )
 
-        // Quantumult X has no Hysteria 2, so it is not a choice there.
+        // Quantumult X has no TUIC, so it is not a choice there.
+        model.nodes.append(
+            ProxyNode(kind: .tuic, name: "TUIC", server: "t.example.com", port: 443, password: "p", uuid: "u", rawURI: "tuic://t")
+        )
+        XCTAssertFalse(model.filterableKinds(for: .quanx).contains { $0.kind == .tuic })
+        // Quantumult X 1.9.0 writes Hysteria 2.
         model.nodes.append(
             ProxyNode(kind: .hysteria2, name: "HY2", server: "h.example.com", port: 443, password: "p", rawURI: "hysteria2://h")
         )
-        XCTAssertFalse(model.filterableKinds(for: .quanx).contains { $0.kind == .hysteria2 })
+        XCTAssertTrue(model.filterableKinds(for: .quanx).contains { $0.kind == .hysteria2 })
         XCTAssertTrue(model.filterableKinds(for: .clash).contains { $0.kind == .hysteria2 })
         // Surge iOS 6.0 / Mac 6.12 write VLESS, so it is a choice there.
         XCTAssertTrue(model.filterableKinds(for: .surge).contains { $0.kind == .vless })

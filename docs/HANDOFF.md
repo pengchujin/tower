@@ -30,6 +30,14 @@
 - Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.33-80](https://github.com/pengchujin/tower/releases/tag/v1.0.33-80)（tag 指向 `7b24f37`）已公开并设为 Latest，回下载 SHA-256 一致：`ead0aacf956c8389a8b81160c691c0dbaea4d2d3eeab9953b46f3f6881213715`。
 - README 下载入口改为 v1.0.33-80；Homebrew cask 更新为 1.0.33,80（tap `08eb70b`），`brew style` / `brew audit` 通过，`brew reinstall --cask` 后 1.0.33（80）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
+## 未发布：QuanX 1.9.0 放开 Hysteria 2（2026-12-04）
+
+- 上游检查：Quantumult X 1.9.0 正式版（App Store 2026-12-03，[@QuanXNews/458](https://t.me/QuanXNews/458)）新增 Hysteria 2 和 mieru。官方 [sample.conf](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf) 还没写 Hysteria，写法依据 TestFlight 说明 [@QuanXNews/447](https://t.me/QuanXNews/447)、[/452](https://t.me/QuanXNews/452)（频道未经官网链接）和 Sub-Store `producers/qx.js` 的 `hysteria2()`。
+- `ClientTarget.supports` 的 `.quanx` 加 `.hysteria2`；`ConfigurationGenerator.quanXNode` 写 `hysteria2=host:port, password=…, [salamander-password= | gecko-password=], [port-hopping=low-high], tls-host=…, udp-relay=…, [tls-alpn / tls-cert-sha256 / tls-verification=false], tag=…`。没有 `obfs=` 键，键名就是混淆类型。
+- 跳过并计数：混淆不是 Salamander / Gecko 的，混淆密码不足 4 字节的（Sub-Store 的限制）。端口跳跃只在恰好一个 `low-high` 区间时写；多段列表 QuanX 写不出（行本身用逗号分字段），只写主端口，节点仍能连，和 Shadowrocket 一样。`port-hopping-interval`、`download-bandwidth` 塔台的节点模型没有，不写。
+- 代价：QuanX 1.8.x 及更早版本遇到 `hysteria2=` 会整份配置报语法错误，需升级到 1.9.0。界面没有加提示。mieru 仍归 TODO「新协议」。
+- 测试：重写 `QuanXHysteria2Tests`（原先断言「QuanX 不导出 Hy2」），改 `ProtocolFilterTests` 的 QuanX 用例。真机（2026-12-04，QuanX 1.9.0，测试 VPS 五节点订阅）：导入不报语法错误；普通、Salamander、Gecko、单段端口跳跃、多段跳跃（只连主端口）五个节点都测速连通（77–82 ms），出口为 VPS；连接端口跳跃节点时服务器跳跃端口（24060–24069）的转发计数增加，确认 QuanX 实际在跳端口。**UDP 转发未验。**
+
 ## 未发布：局域网订阅 Surfboard 按手册过滤节点（2026-11-22）
 
 - 来源：2026-11-22 上游检查，Sub-Store 2.44.23「Surfboard 支持 VLESS」。局域网 `target=surfboard`（或 UA 含 surfboard）原来整份复用 Surge 配置，11-20 Surge 放开 VLESS、HTTPUpgrade、TrustTunnel 后，这些都会原样给 Surfboard。

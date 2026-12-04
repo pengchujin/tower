@@ -1084,6 +1084,12 @@ struct ConfigurationGenerator {
         // counted instead.
         if node.kind == .hysteria2, [.surge, .surgeMac, .shadowrocket, .loon].contains(target),
            let obfs = hysteria2Obfs(node), obfs.type.lowercased() != "salamander" { return false }
+        // Quantumult X 1.9.0 names both obfuscators it has the same way:
+        // `salamander-password` or `gecko-password` (t.me/QuanXNews/447,
+        // /452). Anything else has no key, and Sub-Store's QuanX producer
+        // refuses obfs passwords under 4 bytes.
+        if node.kind == .hysteria2, target == .quanx, let obfs = hysteria2Obfs(node),
+           !["salamander", "gecko"].contains(obfs.type.lowercased()) || obfs.password.utf8.count < 4 { return false }
         // Loon's Salamander password is a bare field; a delimiter inside it
         // would split the line into different settings.
         if node.kind == .hysteria2, target == .loon, let obfs = hysteria2Obfs(node),
@@ -4028,6 +4034,27 @@ struct ConfigurationGenerator {
             values += ["password=\(confValue(node.password ?? ""))", "over-tls=true"]
             appendValue(node.sni, key: "tls-host", to: &values)
             values.append("udp-relay=true")
+        case .hysteria2:
+            // Quantumult X 1.9.0. sample.conf has no Hysteria yet; the keys
+            // are the TestFlight notes' examples (t.me/QuanXNews/447, /452),
+            // which Sub-Store's QuanX producer also follows. There is no
+            // `obfs=` key: the key name picks the obfuscator, and
+            // `writes(_:to:excluding:)` has already skipped any other obfuscator.
+            prefix = "hysteria2"
+            values.append("password=\(confValue(node.password ?? ""))")
+            if let obfs = hysteria2Obfs(node) {
+                values.append("\(obfs.type.lowercased())-password=\(confValue(obfs.password))")
+            }
+            // The notes show one `low-high` range, and the line is already
+            // comma-separated, so a list cannot be spelled. Hopping servers
+            // also answer on the base port, so a list is left out — the node
+            // still connects, as Shadowrocket's does — rather than guessed.
+            let hopping = portHoppingEntries(node)
+            if hopping.count == 1, hopping[0].range(of: #"^\d+-\d+$"#, options: .regularExpression) != nil {
+                values.append("port-hopping=\(hopping[0])")
+            }
+            appendValue(node.sni, key: "tls-host", to: &values)
+            values.append("udp-relay=\(node.udpRelayEnabled ?? true)")
         case .socks5:
             prefix = "socks5"
             appendValue(node.username, key: "username", to: &values)
@@ -4039,14 +4066,15 @@ struct ConfigurationGenerator {
 
         // Quantumult X implements none of these, and writes(_:to:excluding:)
         // filters them out before generation, so this is defensive only.
-        case .hysteria, .hysteria2, .tuic, .wireguard, .snell, .masque, .ssh, .trustTunnel, .unknown:
+        case .hysteria, .tuic, .wireguard, .snell, .masque, .ssh, .trustTunnel, .unknown:
             prefix = "http"
         }
         if [.socks5, .http].contains(node.kind), node.tls {
             values.append("over-tls=true")
             appendValue(node.sni, key: "tls-host", to: &values)
         }
-        if node.tls || [.trojan, .anytls].contains(node.kind) {
+        // Hysteria 2 is always TLS (QUIC), whatever the stored flag says.
+        if node.tls || [.trojan, .anytls, .hysteria2].contains(node.kind) {
             appendQuanXTLS(node, to: &values)
         }
         // Quantumult X relays UDP only when a server line asks for it; these

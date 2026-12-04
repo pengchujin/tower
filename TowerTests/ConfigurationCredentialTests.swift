@@ -61,12 +61,9 @@ final class ConfigurationCredentialTests: XCTestCase {
 
     // MARK: - Quantumult X fidelity
 
-    // Hysteria 2 used to be in this list. Quantumult X has no `hysteria2=`
-    // server type, so those nodes are skipped there now and the certificate
-    // question never comes up; every client that does support it is covered by
-    // QuanXHysteria2Tests instead.
+    // Quantumult X 1.9.0 writes Hysteria 2 again; see QuanXHysteria2Tests.
     func testQuanXKeepsSkipCertificateVerificationForTrojan() {
-        for kind in [ProxyKind.trojan] {
+        for kind in [ProxyKind.trojan, .hysteria2] {
             let node = ProxyNode(
                 kind: kind,
                 name: "Self Signed",

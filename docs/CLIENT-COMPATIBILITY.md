@@ -44,6 +44,10 @@ Surge Mac 6.7+ 和 Clash Verge 支持一键导入；旧版 Surge Mac 找不到�
 
 QuanX 的 `static` 策略组按名字记住用户上次选中的项，重新导入配置不会回到第一项。用户反馈「🚀 节点选择」默认是 DIRECT 时，先核对导出文件：塔台写的第一项是「♻️ 自动选择」。确认无误后，让用户在 QuanX 里手动选一次，之后重新导入会保持住（2026-09-29 真机确认）。
 
+### QuanX 的 Hysteria 2（未发布）
+
+需要 Quantumult X 1.9.0 或更新版本；旧版遇到 `hysteria2=` 行会整份配置报语法错误。官方 sample.conf 还没写 Hysteria，写法来自 TestFlight 说明（[@QuanXNews/447](https://t.me/QuanXNews/447)、[/452](https://t.me/QuanXNews/452)，频道未经官网链接）和 Sub-Store 的第三方实现；2026-12-04 真机确认普通、Salamander、Gecko、端口跳跃节点可连（UDP 未验）。混淆只支持 Salamander、Gecko（`salamander-password` / `gecko-password`），其他混淆或不足 4 字节的混淆密码跳过并计数；端口跳跃只写单个区间，多段列表只连主端口。
+
 ### mihomo 系的 DNS
 
 - 标准保护：fake-ip；`proxy-server-nameserver` 用国内 DoH，不写 `fallback` / `fallback-filter`。走代理的域名不在本机解析。

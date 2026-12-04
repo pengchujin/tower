@@ -1657,12 +1657,13 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
             // skipped and counted rather than written as something else.
             [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .wireguard, .anytls, .socks5, .http].contains(kind)
         case .quanx:
-            // No Hysteria 2: Quantumult X has no `hysteria2=` server type, and
-            // writing one fails the whole import with "配置文件语法错误". Its
-            // sample.conf documents ss2022, REALITY, vless-flow and AnyTLS but
-            // no Hysteria at all.
-            // TUIC and Hysteria 1 are absent for the same reason.
-            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .anytls, .socks5, .http].contains(kind)
+            // Hysteria 2 arrived in Quantumult X 1.9.0 (App Store 2026-12-03).
+            // Older builds fail the whole import with "配置文件语法错误" on a
+            // `hysteria2=` line. sample.conf still has no Hysteria, so the
+            // syntax follows the TestFlight notes (t.me/QuanXNews/447, /452);
+            // see `ConfigurationGenerator.quanXNode`.
+            // TUIC and Hysteria 1 have no server type there.
+            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .anytls, .socks5, .http].contains(kind)
         case .hiddify:
             // Hiddify's shipped core rejects Snell and removed ShadowsocksR.
             // Skip and count them rather than creating unusable outbounds.
