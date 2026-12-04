@@ -200,7 +200,7 @@
    "links": {
     "telegramGroup": "https://t.me/Shadow_x_user_support"
    },
-   "notes": "开发者 Kuaizhu Technology，导入 Clash.Meta YAML。没有公开的协议表、DNS 文档或整份配置导入 Scheme（只公告过 pharos://install-module）；官网 pharospro.com 已失效，能力以 TF 公告频道为准。"
+   "notes": "开发者 Kuaizhu Technology，导入 Clash.Meta YAML。没有公开的协议表或 DNS 文档；1.8.8 TF 144 起有 pharos://install-config（参数未公开，?url= 真机可用）；官网 pharospro.com 已失效，能力以 TF 公告频道为准。"
   },
   {
    "id": "hiddify", "name": "Hiddify", "kind": "client", "targets": ["hiddify"],
