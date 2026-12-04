@@ -1,5 +1,14 @@
 # 当前交接
 
+## 1.0.34（84）TestFlight 与 Mac 分发（2026-12-04）
+
+- 内容：Pharos Pro 导出目标与一键导入（#55，`7886eb1`）、QuanX 1.9.0 Hysteria 2（`200da97`）、SNI 去掉 `http(s)://` 和 ML-KEM VLESS 自动带 `support-x25519mlkem768`（#59，`188e54d`）、Snell `obfs-opts` ShadowTLS（`d94426f`）。更新日志 `docs/releases/1.0.34.md`。
+- ACL4SSR 更新到上游 `079be51`：产物独立发布于 `e84432b`，清单绑定该提交（本机 mihomo 1.19.31 / sing-box 1.14.2），`--verify-published` 回读 207 个文件通过。
+- 完整 TowerTests 1459 项通过（39 跳过），发布脚本测试通过。发布提交 `6348021`。
+- 本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（84），Mac 为 arm64 / x86_64。第一次导出报 `No Accounts`：Xcode 账号在钥匙串里的凭据丢了（`missing Xcode-Token`），用户重新登录后用原归档导出成功。`Config/release.local.sh` 的团队 ID 为空，按 RELEASING 从描述文件取唯一团队。两端上传后处理均为 VALID，已加入外部组「测试」并提交 Beta 审核。私有归档与日志在 `~/Builds/Tower-1.0.34-84/`。没有提交 App Store 审核。
+- Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-84](https://github.com/pengchujin/tower/releases/tag/v1.0.34-84)（tag 指向 `6348021`）已公开并设为 Latest，回下载 SHA-256 一致：`03a4f71dd4760970614123be20014c02c1a37c51168bd7333aeb17729c5b9674`。82、83 没有单独发 GitHub Release，正文里补了一行它们的改动。
+- README 下载入口改为 v1.0.34-84；Homebrew cask 更新为 1.0.34,84（tap `2d3d275`），`brew audit` 通过；`brew style` 报 `depends_on` 三元式（改动前就有，按本文件约定保留），本机 `brew upgrade --cask` 后 1.0.34（84）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
+
 ## 1.0.34（83）TestFlight（2026-11-25）
 
 - 只递增构建号，带上两条 TestFlight 反馈修复：导入的 Surge / Clash 配置编辑策略组时可选配置自己命名的组（「其他策略组」，`d2208de`）；策略组详情页「删除策略组」在当前页弹确认（`8abf966`）。完整 TowerTests 1443 项通过（9 项跳过）。
