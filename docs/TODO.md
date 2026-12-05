@@ -38,6 +38,11 @@
   - 2026-11-18：「Clash」App **1.0.18 正式版**（App Store 2026-11-16）更新说明写明「Core updated to mihomo v1.19.34」，已对 `.clashApple` 放开（白名单 `1...6`；v6 带 HTTP/TLS obfs 或 PSK 不在 12–255 字节时跳过计数，mihomo 1.19.34 `-t` 复验，见 HANDOFF）。其余 mihomo 系客户端仍早于 1.19.34，正式版跟进后逐个加。待真机：Clash 1.0.18 连一台 v6 节点。
   - 2026-11-21：**FlClash 0.9.4 正式版**（发布说明写明 mihomo v1.19.34）和 **Clash Party 2.0.5**（打包脚本拉 mihomo 最新正式版 = 1.19.34，推断）已放开，mihomo 1.19.34 `-t` 复验通过，见 HANDOFF。剩 Verge、ClashMac（27.1.9 未提内核）、Clash Mi（1.0.33 仍是预发布）。待真机：FlClash、Clash Party 各连一台 v6 节点。
 - [ ] Surge 写 Snell v6 时，节点带 `obfs` 仍会写出 `obfs=`（手册：v6 不支持 obfs），应改为跳过并计数。
+- [ ] **Surge iOS 6.1.0 / Mac 6.13.0 的 TLS 参数**（2026-12-05 只有 iOS 6.100.0 TestFlight (4049) 和 Mac 6.13.0 Beta (13010)，[手册](https://manual.nssurge.com/policies/vless.html) 已标版本）：
+  - `reality-mldsa65-verify`：对应分享链接 `pqv` / Xray `mldsa65Verify`。塔台目前**完全不解析 `pqv`**，所有客户端都静默丢掉（手册：不写该参数时不校验签名，节点照样能连，所以不是连不上，而是少了一层服务端校验）。正式版后给 `ProxyNode` 建模并写给 Surge；同时评估其他客户端能否表达，不能表达时是丢弃还是跳过计数要先定。Sub-Store 2.44.40 已跟进。
+  - `client-fingerprint`（`apple-26` / `chromium-155` / `auto` / `none`，分享链接的 uTLS `fp` 会映射过去）：塔台已解析 `fp`，正式版后按手册的映射写给 Surge。注意默认 `auto` 会改变 Surge 的 ClientHello 和 ALPN，无需塔台处理。
+  - `ech-config`：塔台没有 ECH 字段，只在 Shadowrocket JSON VMess（`SubscriptionParser.shadowrocketJSONNode`）里拒绝带 `ech` 的节点；VLESS / Trojan 等分享链接里的 `ech` 参数是否被静默丢掉还没核对，先查清再定。正式版后评估对 Surge 放开，手册写明不能和 REALITY 同用。
+  - Tailscale 段新增 `listen-port`、`magic-dns-short-name`：和 CLAUDE.md 第 24 条一起评估，默认不写也不影响现有导出。
 - [ ] Egern 2.21 的 SRC-IP 规则和 Tailscale 代理：等官方文档公开 YAML 字段；Tailscale 按 CLAUDE.md 第 24 条评估。
 - [ ] Karing 1.2.26：上 App Store 后测 mihomo 写法的 Tailscale 和 MASQUE 方言。
   - 2026-11-26：App Store 已是 **1.2.26.2934**（2026-11-25 上架，更新说明只写 Bug 修复），可以开始真机测试。
