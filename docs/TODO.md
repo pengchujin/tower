@@ -40,6 +40,7 @@
 - [ ] Surge 写 Snell v6 时，节点带 `obfs` 仍会写出 `obfs=`（手册：v6 不支持 obfs），应改为跳过并计数。
 - [ ] **Surge iOS 6.1.0 / Mac 6.13.0 的 TLS 参数**（2026-12-05 只有 iOS 6.100.0 TestFlight (4049) 和 Mac 6.13.0 Beta (13010)，[手册](https://manual.nssurge.com/policies/vless.html) 已标版本）：
   - `reality-mldsa65-verify`：对应分享链接 `pqv` / Xray `mldsa65Verify`。塔台目前**完全不解析 `pqv`**，所有客户端都静默丢掉（手册：不写该参数时不校验签名，节点照样能连，所以不是连不上，而是少了一层服务端校验）。正式版后给 `ProxyNode` 建模并写给 Surge；同时评估其他客户端能否表达，不能表达时是丢弃还是跳过计数要先定。Sub-Store 2.44.40 已跟进。
+    - 2026-12-06：Stash iOS TestFlight 1382（[@StashFeed/293](https://t.me/StashFeed/293)）也支持了：VLESS、VMess、Trojan 的 Reality 设置可以填验证公钥，VLESS / Trojan 分享链接带 `pqv` 时会导入。YAML 字段名还没公开，等 stash.wiki 写明、正式版上架后，和 Surge 一起建模。
   - `client-fingerprint`（`apple-26` / `chromium-155` / `auto` / `none`，分享链接的 uTLS `fp` 会映射过去）：塔台已解析 `fp`，正式版后按手册的映射写给 Surge。注意默认 `auto` 会改变 Surge 的 ClientHello 和 ALPN，无需塔台处理。
   - `ech-config`：塔台没有 ECH 字段，只在 Shadowrocket JSON VMess（`SubscriptionParser.shadowrocketJSONNode`）里拒绝带 `ech` 的节点；VLESS / Trojan 等分享链接里的 `ech` 参数是否被静默丢掉还没核对，先查清再定。正式版后评估对 Surge 放开，手册写明不能和 REALITY 同用。
   - Tailscale 段新增 `listen-port`、`magic-dns-short-name`：和 CLAUDE.md 第 24 条一起评估，默认不写也不影响现有导出。
