@@ -18,9 +18,13 @@
 
 ### 需要先用新内核或真机验证
 
+- [x] **QuanX 没写 `tls-verification=true`，证书完全不校验**（2026-12-08，官方 [sample.conf](https://raw.githubusercontent.com/crossutility/Quantumult-X/master/sample.conf) 更新到 v1.9.0 build 973 时写明）：`tls-verification` 是证书校验总开关，**不写等于 false**，此时 `tls-cert-sha256` / `tls-pubkey-sha256` 也被忽略。`ConfigurationGenerator.appendQuanXTLS` 只在跳过校验时写 `tls-verification=false`，从不写 `true`，所以导到 QuanX 的 TLS 节点（含 Hysteria 2）都不验证书，带证书指纹的节点指纹也不生效。Sub-Store 的 QuanX producer 一直写 `tls-verification=!skip-cert-verify`。修法：非 Reality 且不跳过校验时写 `tls-verification=true`，同步改 `ProxyIDNormalizationTests` 等断言，真机确认自签 + 指纹节点、普通节点都能连。 2026-12-08 已修，见 HANDOFF；待真机确认。
+- [ ] **QuanX Hysteria 2 已写进官方 sample.conf**（同上）：`port-hopping` 支持「逗号分隔的端口和区间」（例 `443,20000-50000`），另有 `port-hopping-interval`（5–3600，默认 30）、`download-bandwidth`（Mbps）。塔台现在只写单个区间、多段列表只连主端口，注释和 [CLIENT-COMPATIBILITY](CLIENT-COMPATIBILITY.md)「QuanX 的 Hysteria 2」仍写着「sample.conf 还没写」。多段列表在逗号分隔的行里怎么写要先真机试（sample 没给多段示例）。同时 sample 新增 mieru 协议（`mieru=`），塔台没有 mieru 模型，暂不处理。
+
 - [x] **INI 系节点名里的 `//` 注释符**（2026-11-18，由 Sub-Store 2.44.16 [2a173b8](https://github.com/sub-store-org/Sub-Store/commit/2a173b8) 发现）：Surge 手册 [profile/format](https://manual.nssurge.com/profile/format.md) 写明 `#`、`;`、`//` 在行首是注释，前面带空格时是行内注释。`confName` 已把 `#`、`;` 换成全角，但没处理 `//`：节点名 `HK // Backup` 会让节点行和策略组成员列表从 ` //` 处被截断。2026-11-18 已修：`confName` 和 Tailscale `policyName` 把 `//` 换成 `／／`，见 HANDOFF。
 
 - [ ] **Hiddify 5.5**（正式）：内核换成 hiddify 的 sing-box 1.15 fork，塔台注释和文档仍按 1.13。用 hiddify-sing-box `check` 复验整份导出，再逐项决定：放开 VLESS XHTTP、Snell、TrustTunnel；规则集下载从已弃用的 `download_detour` 改为 `http_clients`；评估接上 `SingBoxDNSPolicy`。
+  - 2026-12-08：hiddify-core 已发 **v6.0.0** 正式 tag（go.mod 指向本地 hiddify-sing-box fork），但 hiddify-app v6.0.0 仍是预发布，等 App 正式版再按 6.0 复验。
 - [ ] **Stash iOS 3.6.5**（正式）：Snell v4/v5、Trojan/VMess REALITY、VLESS REALITY + ws/h2、XHTTP、VLESS Encryption、SSH host-key、MASQUE 复测。**Stash Mac 正式版仍是 4.2**，`.clash` 同时覆盖两端，放开前要么等 Mac 4.3，要么加版本偏好。
   - 2026-11-15：Stash iOS 正式版跳到 **5.0.0**（App Store 2026-11-14），新增 VLESS / Trojan 的 gRPC（gun）、VLESS splithttp、XHTTP padding / XMUX、规则 pre-matching 拦截、Tailscale 状态管理；MTProto 是 Stash 本机的 MTProto 代理服务器（给 Telegram 客户端连），不是出站节点，和导出无关。stash.wiki macOS 发布说明仍停在 **4.2.0**，wiki 标注 XHTTP 需 macOS 4.3+，所以 `.clash` 白名单仍不能放开；Mac 4.3 出来或做版本偏好时把 5.0 的这几项一并复测。
   - 2026-11-17 复核分拣：stash.wiki 两份发布说明的哈希变了，但正文仍分别停在 iOS 3.4.0 / macOS 4.2.0，没有新增 Mac 版本。逐项结论：gRPC（gun）塔台已经给 Stash 写 VLESS / Trojan `grpc`，不用改；splithttp 解析时已归一成 `xhttp`，和 XHTTP（wiki 标 iOS 3.6+ / macOS 4.3+）一起等 Mac；`pre-matching` 在 [rule-types](https://stash.wiki/en/rules/rule-types) 标 Beta、**iOS 3.7+ / macOS 4.4+**，目前对 Stash 按 `ignorableOptions` 丢弃（规则照样拦截，只是时机晚），同样等 Mac 4.4 或版本偏好；SOCKS4 是入站 mixed 端口、个人热点、脚本事件 / GeoIP、traceroute、主题都与导出无关。结论：本轮 `.clash` 不改代码。
@@ -44,6 +48,7 @@
   - `client-fingerprint`（`apple-26` / `chromium-155` / `auto` / `none`，分享链接的 uTLS `fp` 会映射过去）：塔台已解析 `fp`，正式版后按手册的映射写给 Surge。注意默认 `auto` 会改变 Surge 的 ClientHello 和 ALPN，无需塔台处理。
   - `ech-config`：塔台没有 ECH 字段，只在 Shadowrocket JSON VMess（`SubscriptionParser.shadowrocketJSONNode`）里拒绝带 `ech` 的节点；VLESS / Trojan 等分享链接里的 `ech` 参数是否被静默丢掉还没核对，先查清再定。正式版后评估对 Surge 放开，手册写明不能和 REALITY 同用。
   - Tailscale 段新增 `listen-port`、`magic-dns-short-name`：和 CLAUDE.md 第 24 条一起评估，默认不写也不影响现有导出。
+  - 2026-12-08：iOS TestFlight 4051 / Mac Beta 13020 又给 TrustTunnel 加了 `client-random-prefix=<hex>[/<mask>]`（不能和 `client-random-auth-key` 同用，分享链接两者都有时保留 auth key）。Sub-Store 2.44.43 已跟进。正式版后和上面几项一起评估。
 - [ ] Egern 2.21 的 SRC-IP 规则和 Tailscale 代理：等官方文档公开 YAML 字段；Tailscale 按 CLAUDE.md 第 24 条评估。
 - [ ] Karing 1.2.26：上 App Store 后测 mihomo 写法的 Tailscale 和 MASQUE 方言。
   - 2026-11-26：App Store 已是 **1.2.26.2934**（2026-11-25 上架，更新说明只写 Bug 修复），可以开始真机测试。

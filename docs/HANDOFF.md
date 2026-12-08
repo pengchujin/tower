@@ -39,6 +39,14 @@
 - Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.33-80](https://github.com/pengchujin/tower/releases/tag/v1.0.33-80)（tag 指向 `7b24f37`）已公开并设为 Latest，回下载 SHA-256 一致：`ead0aacf956c8389a8b81160c691c0dbaea4d2d3eeab9953b46f3f6881213715`。
 - README 下载入口改为 v1.0.33-80；Homebrew cask 更新为 1.0.33,80（tap `08eb70b`），`brew style` / `brew audit` 通过，`brew reinstall --cask` 后 1.0.33（80）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
+## 未发布：QuanX 显式开启证书校验（2026-12-08）
+
+- 依据：官方 [sample.conf](https://raw.githubusercontent.com/crossutility/Quantumult-X/master/sample.conf)（v1.9.0 build 973）写明 `tls-verification` 是证书校验总开关，**省略即 false**，此时 `tls-cert-sha256` / `tls-pubkey-sha256` 也被忽略。
+- 之前 `ConfigurationGenerator.appendQuanXTLS` 只在跳过校验时写 `tls-verification=false`，导致导到 QuanX 的 TLS 节点（含 Hysteria 2）都不校验证书，证书指纹也不生效。
+- 现在非 Reality 的 TLS 节点总写 `tls-verification`：不跳过校验时为 `true`；带证书指纹时也写 `true`，即使来源要求跳过校验（sample.conf：自签证书应保持开启并设置哈希）。Reality 不写。
+- 测试：`QuanXCertificatePolicyTests` 新增 3 项，QuanX 相关 43 个测试类共 617 项通过（4 项跳过）。
+- 待真机：QuanX 连普通 TLS 节点、自签 + 指纹节点各一台，确认都能连。
+
 ## 未发布：QuanX 1.9.0 放开 Hysteria 2（2026-12-04）
 
 - 上游检查：Quantumult X 1.9.0 正式版（App Store 2026-12-03，[@QuanXNews/458](https://t.me/QuanXNews/458)）新增 Hysteria 2 和 mieru。官方 [sample.conf](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf) 还没写 Hysteria，写法依据 TestFlight 说明 [@QuanXNews/447](https://t.me/QuanXNews/447)、[/452](https://t.me/QuanXNews/452)（频道未经官网链接）和 Sub-Store `producers/qx.js` 的 `hysteria2()`。

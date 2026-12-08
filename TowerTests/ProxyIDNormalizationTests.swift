@@ -178,6 +178,42 @@ final class QuanXCertificatePolicyTests: XCTestCase {
         XCTAssertTrue(secureWebsocket.contains("tls-verification=false"), secureWebsocket)
     }
 
+    /// sample.conf v1.9.0 build 973: the switch is off when omitted, which
+    /// skips the whole certificate check and ignores any hash.
+    func testVerifiedNodesTurnTheCheckOnExplicitly() {
+        for transport in [nil, "ws"] as [String?] {
+            var verified = node(tls: true, transport: transport)
+            verified.skipCertificateVerification = false
+            let output = line(verified)
+            XCTAssertTrue(output.contains("tls-verification=true"), output)
+            XCTAssertFalse(output.contains("tls-verification=false"), output)
+        }
+    }
+
+    func testPinnedNodeKeepsTheCheckOnSoTheHashIsUsed() {
+        var pinned = node(tls: true, transport: nil)
+        pinned.certificateFingerprint = "AB:CD:EF"
+        let output = line(pinned)
+
+        XCTAssertTrue(output.contains("tls-cert-sha256=ABCDEF"), output)
+        XCTAssertTrue(output.contains("tls-verification=true"), output)
+    }
+
+    func testEveryTLSKindTurnsTheCheckOn() {
+        let nodes: [ProxyNode] = [
+            ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", tls: true, rawURI: "trojan://x"),
+            ProxyNode(kind: .anytls, name: "A", server: "a.example.com", port: 443, password: "pw", tls: true, rawURI: "anytls://x"),
+            ProxyNode(kind: .hysteria2, name: "H", server: "h.example.com", port: 443, password: "pw", tls: true, rawURI: "hysteria2://x"),
+            ProxyNode(kind: .shadowsocks, name: "S", server: "s.example.com", port: 443, cipher: "aes-128-gcm", password: "pw", tls: true, rawURI: "ss://x"),
+            ProxyNode(kind: .socks5, name: "K", server: "k.example.com", port: 443, tls: true, rawURI: "socks5://x"),
+        ]
+        let content = generator.generate(nodes: nodes, preset: RulePreset.builtIns[0], target: .quanx).content
+        for host in ["t.", "a.", "h.", "s.", "k."] {
+            let line = content.split(separator: "\n").first { $0.contains("=\(host)example.com:443") }.map(String.init) ?? ""
+            XCTAssertTrue(line.contains("tls-verification=true"), "\(host)：\(line)")
+        }
+    }
+
     func testNoQuanXLineEverCarriesTheKeyWithoutObfs() {
         let nodes = [
             node(tls: false, transport: nil), node(tls: false, transport: "ws"),

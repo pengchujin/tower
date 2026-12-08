@@ -4122,8 +4122,16 @@ struct ConfigurationGenerator {
                 let bytes = protocols.flatMap { [UInt8($0.utf8.count)] + Array($0.utf8) }
                 values.append("tls-alpn=\(bytes.map { String(format: "%02x", $0) }.joined())")
             }
-            appendValue(certificatePin(node), key: "tls-cert-sha256", to: &values)
-            if node.skipCertificateVerification { values.append("tls-verification=false") }
+            // sample.conf (v1.9.0 build 973): `tls-verification` is the master
+            // switch of the whole certificate check and is off when omitted;
+            // a false or missing value also ignores `tls-cert-sha256`. So it
+            // is always written. A pinned node keeps it on even when the
+            // source also asked to skip verification: the hash alone accepts
+            // a self-signed certificate, and sample.conf says not to turn the
+            // switch off for that.
+            let pin = certificatePin(node)
+            appendValue(pin, key: "tls-cert-sha256", to: &values)
+            values.append("tls-verification=\(pin != nil || !node.skipCertificateVerification)")
         }
         if node.kind == .vless, let flow = node.flow, !flow.isEmpty {
             let mapped = flow == "xtls-rprx-vision-udp443" ? "xtls-rprx-vision" : flow
