@@ -45,7 +45,7 @@
 - 之前 `ConfigurationGenerator.appendQuanXTLS` 只在跳过校验时写 `tls-verification=false`，导致导到 QuanX 的 TLS 节点（含 Hysteria 2）都不校验证书，证书指纹也不生效。
 - 现在非 Reality 的 TLS 节点总写 `tls-verification`：不跳过校验时为 `true`；带证书指纹时也写 `true`，即使来源要求跳过校验（sample.conf：自签证书应保持开启并设置哈希）。Reality 不写。
 - 测试：`QuanXCertificatePolicyTests` 新增 3 项，QuanX 相关 43 个测试类共 617 项通过（4 项跳过）。
-- 待真机：QuanX 连普通 TLS 节点、自签 + 指纹节点各一台，确认都能连。
+- 2026-12-08 真机通过（QuanX 1.9.0，本机 sing-box Trojan 服务端 + 自签证书，每个节点单独端口，按服务端日志判定）：正确指纹 + `true` 能连并转发；错误指纹 + `true`、无指纹 + `true` 都在 TLS 握手时被客户端断开（`TLS handshake: EOF`），没有转发流量；`false` 能连。测试时要在策略组里手动选中节点，只在节点列表里点一下不会切换，看上去「都能上网」其实全走了第一个节点。
 
 ## 未发布：QuanX 1.9.0 放开 Hysteria 2（2026-12-04）
 
