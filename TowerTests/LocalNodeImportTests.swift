@@ -215,3 +215,95 @@ final class LocalNodeImportTests: XCTestCase {
         }
     }
 }
+
+// MARK: - 编辑本地节点不丢表单没有的字段
+
+extension LocalNodeImportTests {
+    private func roundTrip(_ node: ProxyNode, rename: String = "改名") throws -> ProxyNode {
+        var draft = ManualNodeDraft(node: node)
+        draft.name = rename
+        return try draft.makeNode(id: node.id)
+    }
+
+    func testEditingKeepsPortHoppingAndVLESSEncryption() throws {
+        var hy2 = ProxyNode(kind: .hysteria2, name: "H", server: "h.example.com", port: 443,
+                            password: "p", tls: true, rawURI: "")
+        hy2.portHopping = "443,5000-6000"
+        XCTAssertEqual(try roundTrip(hy2).portHopping, "443,5000-6000")
+
+        var vless = ProxyNode(kind: .vless, name: "V", server: "v.example.com", port: 443,
+                              uuid: "5d1c3d8f-77b7-45c7-98c7-6fa54d37766e",
+                              transport: "xhttp", transportMode: "packet-up", tls: true,
+                              path: "/x", fingerprint: "firefox", rawURI: "")
+        vless.vlessEncryption = "mlkem768x25519plus.native.0rtt.key"
+        let saved = try roundTrip(vless)
+        XCTAssertEqual(saved.vlessEncryption, "mlkem768x25519plus.native.0rtt.key")
+        XCTAssertEqual(saved.transport, "xhttp")
+        XCTAssertEqual(saved.transportMode, "packet-up")
+        XCTAssertEqual(saved.fingerprint, "firefox")
+        XCTAssertEqual(saved.name, "改名")
+    }
+
+    func testEditingKeepsShadowsocksV2RayPluginAndUDP() throws {
+        let auth = Data("aes-256-gcm:secret".utf8).base64EncodedString()
+        let node = try XCTUnwrap(SubscriptionParser().parseURI(
+            "ss://\(auth)@ss.example.com:443?plugin=v2ray-plugin%3Bmode%3Dwebsocket%3Bhost%3Dcdn.example.com%3Bpath%3D%2Fws%3Btls%3Bmux%3D0&udp=1#V2"
+        ))
+        XCTAssertEqual(node.plugin, "v2ray-plugin")
+        let saved = try roundTrip(node)
+        XCTAssertEqual(saved.plugin, "v2ray-plugin")
+        XCTAssertEqual(saved.pluginMux, false)
+        XCTAssertEqual(saved.transport, "ws")
+        XCTAssertTrue(saved.tls)
+        XCTAssertEqual(saved.hostHeader, "cdn.example.com")
+        XCTAssertEqual(saved.path, "/ws")
+        XCTAssertEqual(saved.udpRelayEnabled, true)
+    }
+
+    func testEditingKeepsSSHAndTrustTunnelExtras() throws {
+        var ssh = ProxyNode(kind: .ssh, name: "S", server: "ssh.example.com", port: 22,
+                            username: "root", rawURI: "")
+        ssh.ssh = SSHOptions(
+            privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n",
+            privateKeyPassphrase: "phrase",
+            hostKeys: ["ssh-ed25519 AAAA1", "ssh-rsa AAAA2"],
+            hostKeyAlgorithms: ["ssh-ed25519"]
+        )
+        let savedSSH = try roundTrip(ssh)
+        XCTAssertEqual(savedSSH.ssh?.privateKeyPassphrase, "phrase")
+        XCTAssertEqual(savedSSH.ssh?.hostKeys, ["ssh-ed25519 AAAA1", "ssh-rsa AAAA2"])
+        XCTAssertEqual(savedSSH.ssh?.hostKeyAlgorithms, ["ssh-ed25519"])
+
+        var trust = ProxyNode(kind: .trustTunnel, name: "T", server: "tt.example.com", port: 443,
+                              password: "p", username: "u", tls: true, udpRelayEnabled: true, rawURI: "")
+        trust.trustTunnel = TrustTunnelOptions(quic: true)
+        XCTAssertEqual(try roundTrip(trust).udpRelayEnabled, true)
+    }
+
+    func testEditedFieldsStillWinOverPreservedOnes() throws {
+        var ssh = ProxyNode(kind: .ssh, name: "S", server: "ssh.example.com", port: 22,
+                            password: "pw", username: "root", rawURI: "")
+        ssh.ssh = SSHOptions(hostKeys: ["ssh-ed25519 OLD1", "ssh-rsa OLD2"])
+        var draft = ManualNodeDraft(node: ssh)
+        draft.sshHostKey = "ssh-ed25519 NEW"
+        XCTAssertEqual(try draft.makeNode().ssh?.hostKeys, ["ssh-ed25519 NEW"])
+
+        // Switching protocol must not drag the old protocol's hidden fields along.
+        var hy2 = ProxyNode(kind: .hysteria2, name: "H", server: "h.example.com", port: 443,
+                            password: "p", tls: true, rawURI: "")
+        hy2.portHopping = "443,5000-6000"
+        var switched = ManualNodeDraft(node: hy2)
+        switched.applyDefaults(for: .trojan)
+        XCTAssertNil(try switched.makeNode().portHopping)
+
+        // A non-REALITY fingerprint is kept, but choosing REALITY uses the form's.
+        let vless = ProxyNode(kind: .vless, name: "V", server: "v.example.com", port: 443,
+                              uuid: "5d1c3d8f-77b7-45c7-98c7-6fa54d37766e", tls: true,
+                              fingerprint: "firefox", rawURI: "")
+        var reality = ManualNodeDraft(node: vless)
+        reality.security = "reality"
+        reality.realityPublicKey = "PBK"
+        reality.fingerprint = "safari"
+        XCTAssertEqual(try reality.makeNode().fingerprint, "safari")
+    }
+}

@@ -195,3 +195,21 @@ final class SurgeConfigurationImportTests: XCTestCase {
         XCTAssertFalse(line.contains("HK 011"), line)
     }
 }
+
+extension SurgeConfigurationImportTests {
+    func testSurgeProxySectionReadsSnellAndSkipsBuiltins() {
+        let profile = """
+        [General]
+        loglevel = notify
+
+        [Proxy]
+        DIRECT = direct
+        REJECT = reject
+        日本 Snell = snell, 203.0.113.9, 8388, psk=secret, version=4
+        HK = ss, hk.example.com, 8388, encrypt-method=aes-256-gcm, password=secret
+        """
+        let result = SubscriptionParser().parse(data: Data(profile.utf8))
+        XCTAssertEqual(Set(result.nodes.map(\.kind)), [.snell, .shadowsocks])
+        XCTAssertEqual(result.rejectedLineCount, 0)
+    }
+}

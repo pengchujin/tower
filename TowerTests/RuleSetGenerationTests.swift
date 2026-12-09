@@ -19,8 +19,12 @@ final class RuleSetGenerationTests: XCTestCase {
                 schemes: fixture.repository, preferRuleSets: false
             ).content
             XCTAssertFalse(content.isEmpty, target.rawValue)
-            if [.surge, .surgeMac].contains(target) {
+            if [.surge, .surgeMac].contains(target) || target.usesClashFormat {
                 for rule in ["IP-CIDR,203.0.113.0/24", "IP-CIDR6,2620:120:e000::/40", "IP-ASN,64496", "IP-CIDR,198.51.100.0/24"] {
+                    // CLAUDE.md #25: IP rules get no-resolve automatically,
+                    // so an IP rule never triggers DNS ahead of a later domain rule.
+                    // (Karing has no IP-ASN rule.)
+                    if target == .karing, rule.hasPrefix("IP-ASN") { continue }
                     XCTAssertTrue(content.contains("\(rule),Proxy,no-resolve\n"), "\(target): \(rule)")
                 }
                 XCTAssertFalse(content.contains("no-resolve,no-resolve"))
@@ -29,10 +33,6 @@ final class RuleSetGenerationTests: XCTestCase {
                     try XCTUnwrap(content.range(of: "IP-CIDR6,2620:120:e000::/40")?.lowerBound),
                     try XCTUnwrap(content.range(of: "DOMAIN-SUFFIX,example.com")?.lowerBound)
                 )
-            } else if target.usesClashFormat {
-                // Other dialects keep the source's explicit resolution flags.
-                XCTAssertTrue(content.contains("IP-CIDR,203.0.113.0/24,Proxy"))
-                XCTAssertFalse(content.contains("IP-CIDR,203.0.113.0/24,Proxy,no-resolve"))
             }
         }
     }

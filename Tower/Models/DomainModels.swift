@@ -268,7 +268,8 @@ struct SubscriptionUsage: Codable, Hashable, Sendable {
             case "total": usage.totalBytes = clampedBytes(value); matched = true
             case "expire":
                 // A zero expiry means "never", not 1970.
-                if value > 0 { usage.expiresAt = Date(timeIntervalSince1970: value) }
+                // Some panels send milliseconds; seconds stay below 1e11 until year 5138.
+                if value > 0 { usage.expiresAt = Date(timeIntervalSince1970: value > 1e11 ? value / 1000 : value) }
                 matched = true
             default: break
             }
@@ -2258,7 +2259,12 @@ enum ExportFilePresentation {
     static func profileName(_ candidate: String?) -> String {
         let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let fallback = trimmed.isEmpty ? TowerBrand.localizedName : trimmed
+        // Control characters include CR and LF: the name also becomes a
+        // `Content-Disposition` header on the local and LAN servers, where a
+        // line break would start a header of its own.
         let forbidden = CharacterSet(charactersIn: "/:\\?%*|\"<>\0")
+            .union(.controlCharacters)
+            .union(.newlines)
         let cleaned = fallback.components(separatedBy: forbidden).joined(separator: " ")
             .replacingOccurrences(of: "  ", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2269,8 +2275,11 @@ enum ExportFilePresentation {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         let encoded = fileName.addingPercentEncoding(withAllowedCharacters: allowed) ?? fileName
         let fallback: String
-        if fileName.canBeConverted(to: .ascii) {
+        let headerUnsafe = CharacterSet.controlCharacters.union(.newlines).union(CharacterSet(charactersIn: "\"\\"))
+        if fileName.canBeConverted(to: .ascii), fileName.rangeOfCharacter(from: headerUnsafe) == nil {
             fallback = fileName
+        } else if fileName.canBeConverted(to: .ascii) {
+            fallback = fileName.components(separatedBy: headerUnsafe).joined(separator: " ")
         } else {
             let fileExtension = (fileName as NSString).pathExtension
             fallback = fileExtension.isEmpty ? "Tower" : "Tower.\(fileExtension)"

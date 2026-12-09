@@ -42,7 +42,7 @@ final class AuditFlowInteractionTests: XCTestCase {
 
     func testLocalNodeDeletionAndSubscriptionContextMenu() {
         let app = launch()
-        let source = app.buttons["展开 云帆机场 的节点"]
+        let source = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "云帆机场 的节点")).firstMatch
         for _ in 0..<6 where !source.isHittable { app.swipeUp() }
         XCTAssertTrue(source.isHittable)
         source.press(forDuration: 0.7)

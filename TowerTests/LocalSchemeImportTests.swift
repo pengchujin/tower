@@ -348,6 +348,45 @@ final class LocalSchemeImportTests: XCTestCase {
         XCTAssertNil(fixture.store.lines(for: URL(string: "https://example.invalid/hang.list")!))
     }
 
+    // MARK: - Audit 二.9 and 规则方案导入语法 ⑦
+
+    /// A remote configuration is held to the same 8 MB as a local file, even
+    /// when the server never says how long it is.
+    func testRemoteConfigurationLargerThanTheLocalLimitIsRejected() async throws {
+        let fixture = makeFixture()
+        defer { fixture.session.invalidateAndCancel(); try? FileManager.default.removeItem(at: fixture.folder) }
+        do {
+            _ = try await fixture.service.importScheme(from: "https://example.invalid/huge.yaml", name: "Huge")
+            XCTFail("Oversized configuration was accepted")
+        } catch let error as RuleImportDownloadError {
+            XCTAssertEqual(error.failures.first?.reason, RuleImportError.fileTooLarge.localizedDescription)
+        }
+    }
+
+    func testRuleListDeclaringMoreThanTheLimitIsNotDownloaded() async throws {
+        let fixture = makeFixture()
+        defer { fixture.session.invalidateAndCancel(); try? FileManager.default.removeItem(at: fixture.folder) }
+        let input = "[custom]\ncustom_proxy_group=Proxy`select`.*\nruleset=Proxy,https://example.invalid/declared-huge.list\nruleset=Proxy,[]FINAL"
+        do {
+            _ = try await fixture.service.importScheme(text: input, name: "Declared")
+            XCTFail("Oversized rule list was accepted")
+        } catch let error as RuleImportDownloadError {
+            XCTAssertEqual(error.failures.first?.reason, URLError(.dataLengthExceedsMaximum).localizedDescription)
+        }
+        XCTAssertNil(fixture.store.lines(for: URL(string: "https://example.invalid/declared-huge.list")!))
+    }
+
+    /// Refreshing asks for the current file; `URLSession.shared` could
+    /// otherwise answer from its HTTP cache.
+    func testRuleDownloadsBypassTheHTTPCache() async throws {
+        let fixture = makeFixture()
+        defer { fixture.session.invalidateAndCancel(); try? FileManager.default.removeItem(at: fixture.folder) }
+        _ = try await fixture.service.importScheme(from: "https://example.invalid/config.yaml", name: "Cache")
+        XCTAssertEqual(LocalImportURLProtocol.cachePolicies["config.yaml"], .reloadIgnoringLocalAndRemoteCacheData)
+        _ = await fixture.service.cacheRulesets([URL(string: "https://example.invalid/fresh.list")!])
+        XCTAssertEqual(LocalImportURLProtocol.cachePolicies["fresh.list"], .reloadIgnoringLocalAndRemoteCacheData)
+    }
+
     private func makeFixture() -> (service: RuleSchemeImportService, store: RuleDownloadStore, session: URLSession, folder: URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let configuration = URLSessionConfiguration.ephemeral
@@ -359,11 +398,30 @@ final class LocalSchemeImportTests: XCTestCase {
 }
 
 private final class LocalImportURLProtocol: URLProtocol {
+    static var cachePolicies: [String: URLRequest.CachePolicy] = [:]
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         guard let url = request.url else { return }
+        Self.cachePolicies[url.lastPathComponent] = request.cachePolicy
         if url.lastPathComponent == "hang.list" { return }
+        if url.lastPathComponent == "huge.yaml" {
+            // No Content-Length: the limit has to hold while streaming.
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            let chunk = Data(repeating: 0x23, count: 1_024 * 1_024)
+            for _ in 0...RuleSchemeImportService.maximumConfigurationBytes / chunk.count {
+                client?.urlProtocol(self, didLoad: chunk)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if url.lastPathComponent == "declared-huge.list" {
+            let headers = ["Content-Length": String(RuleSchemeImportService.maximumRuleListBytes + 1)]
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("DOMAIN,a.example\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         if url.lastPathComponent == "timeout.list" || url.host == "ghp.ci" {
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return

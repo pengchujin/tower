@@ -111,7 +111,7 @@ final class DeviceScaleAuditTests: XCTestCase {
     func test5000SubscriptionEditorAndScannerSurface() {
         let app = launch()
         defer { app.terminate() }
-        let source = app.buttons["展开 云帆机场 的节点"]
+        let source = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "云帆机场 的节点")).firstMatch
         for _ in 0..<6 where !source.isHittable { app.swipeUp() }
         source.press(forDuration: 0.7)
         app.buttons["编辑"].firstMatch.tap()
@@ -135,7 +135,8 @@ final class DeviceScaleAuditTests: XCTestCase {
         app.buttons["手动添加"].tap()
         XCTAssertTrue(app.textFields["manual-server"].waitForExistence(timeout: 5))
         app.navigationBars["添加订阅或节点"].buttons["取消"].tap()
-        XCTAssertTrue(app.buttons["add-source-button"].isHittable)
+        expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: app.buttons["add-source-button"])
+        waitForExpectations(timeout: 5)
     }
 
     func test5000LANSharingSurfaceAndCancellation() {
@@ -167,7 +168,10 @@ final class DeviceScaleAuditTests: XCTestCase {
         XCTAssertTrue(rotate.isHittable)
         rotate.tap()
         XCTAssertTrue(app.buttons["更换密钥并停用旧链接"].waitForExistence(timeout: 5))
-        app.buttons["取消"].firstMatch.tap()
+        // iOS 26 shows the dialog as a popover without a cancel button.
+        let cancel = app.buttons["取消"].firstMatch
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap() }
+        XCTAssertTrue(app.buttons["更换密钥并停用旧链接"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(toggle.exists)
         toggle.tap()
         XCTAssertTrue(app.buttons["开启局域网订阅"].waitForExistence(timeout: 5))

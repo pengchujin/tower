@@ -82,6 +82,12 @@ struct SharePayloadSheet: View {
                 }
             }
             .task(id: payload.id) { await renderQRCode() }
+            // The PNG encodes the whole link; once the sheet is gone nothing
+            // can be sharing it any more.
+            .onDisappear {
+                if let qrFileURL { try? FileManager.default.removeItem(at: qrFileURL) }
+                qrFileURL = nil
+            }
             .sensoryFeedback(.success, trigger: copied)
         }
         .presentationDetents([.large])
@@ -190,15 +196,41 @@ enum QRCodeShareArtifactBuilder {
     }
 }
 
-enum QRCodeRenderer {
-    /// Matches what `CIQRCodeGenerator` produced before: one quiet module on
-    /// each side, 12 pixels per module. Drawn with CoreGraphics only; see
-    /// `QRCodeEncoder` for why Core Image must not be used here.
-    static let pixelsPerModule = 12
-    static let quietModules = 1
+/// A QR image that stays in memory. The LAN panel only shows its code, so
+/// nothing carrying the access key has to touch the disk.
+enum QRCodeImageBuilder {
+    private struct Box: @unchecked Sendable { let image: UIImage }
 
+    static func make(value: String) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            QRCodeRenderer.renderImage(value).map(Box.init)
+        }.value?.image
+    }
+}
+
+enum QRCodeRenderer {
+    /// 12 pixels per module, drawn with CoreGraphics only; see `QRCodeEncoder`
+    /// for why Core Image must not be used here. ISO/IEC 18004 requires a
+    /// quiet zone of four modules: the PNG is shared on its own, and on a dark
+    /// photo or chat background a narrower margin is often not found.
+    static let pixelsPerModule = 12
+    static let quietModules = 4
+    /// On screen the code already sits on a padded white card, so the view
+    /// keeps its previous one-module margin and the same visual size.
+    static let onScreenQuietModules = 1
+
+    /// `image` is for display; `pngData` is the file that gets shared.
     static func render(_ value: String) -> (image: UIImage, pngData: Data)? {
-        guard let symbol = QRCodeEncoder.encode(Data(value.utf8)) else { return nil }
+        guard let symbol = QRCodeEncoder.encode(Data(value.utf8)),
+              let pngData = draw(symbol, quietModules: quietModules).pngData() else { return nil }
+        return (draw(symbol, quietModules: onScreenQuietModules), pngData)
+    }
+
+    static func renderImage(_ value: String, quietModules: Int = onScreenQuietModules) -> UIImage? {
+        QRCodeEncoder.encode(Data(value.utf8)).map { draw($0, quietModules: quietModules) }
+    }
+
+    private static func draw(_ symbol: QRCodeEncoder.Symbol, quietModules: Int) -> UIImage {
         let side = (symbol.size + quietModules * 2) * pixelsPerModule
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -218,7 +250,6 @@ enum QRCodeRenderer {
                 }
             }
         }
-        guard let pngData = image.pngData() else { return nil }
-        return (image, pngData)
+        return image
     }
 }

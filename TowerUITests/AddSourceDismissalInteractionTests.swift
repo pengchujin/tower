@@ -47,8 +47,14 @@ final class AddSourceDismissalInteractionTests: XCTestCase {
                 }, evaluatedWith: input)
                 waitForExpectations(timeout: 5)
             } else {
-                XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
-                app.buttons["完成"].tap()
+                // Paste mode has no keyboard toolbar by design. Tapping the
+                // selected mode clears focus, a path the sheet already offers.
+                if app.buttons["完成"].exists {
+                    app.buttons["完成"].tap()
+                } else {
+                    app.buttons["粘贴识别"].firstMatch.tap()
+                }
+                XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
             }
             let bar = app.navigationBars["添加订阅或节点"]
             let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

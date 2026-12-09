@@ -93,8 +93,13 @@ struct SourceInputDetector {
     /// subscription fails with "server with the specified hostname could not
     /// be found" (TestFlight feedback). An HTTPS URL with a query but no path
     /// (`https://host:2096?token=…`) stays a subscription.
+    ///
+    /// Credentials alone do not make a proxy: a subscription behind HTTP Basic
+    /// Auth (`https://user:pass@sub.example.com/api/v1/client/subscribe?…`)
+    /// has them too. A proxy link has no path to fetch, so credentials count
+    /// only when the path is empty or a bare `/`.
     private func httpProxyNode(_ value: String, components: URLComponents, scheme: String) -> ProxyNode? {
-        let looksLikeProxy = components.user != nil
+        let looksLikeProxy = (components.user != nil && ["", "/"].contains(components.path))
             || (components.port != nil
                 && components.path.isEmpty
                 && (scheme == "http" || components.fragment != nil || components.query == nil))

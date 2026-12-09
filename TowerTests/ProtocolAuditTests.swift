@@ -16,6 +16,18 @@ final class ProtocolAuditTests: XCTestCase {
         ConfigurationGenerator().generateNodeSubscription(nodes: nodes, target: target, profileName: "Audit")
     }
 
+    private func schemeContent(_ nodes: [ProxyNode], rules: String, group: RuleSchemeGroup? = nil,
+                               _ target: ClientTarget, surgeDialect: SurgeDialect = .surge) -> String {
+        let group = group ?? RuleSchemeGroup(name: "Proxy", kind: .select,
+                                             members: [.nodePattern(".*"), .reference("DIRECT")])
+        // An inline ruleset holds one rule.
+        let scheme = RuleScheme(id: "audit", name: "Audit", summary: "", groups: [group], rulesets:
+            rules.split(separator: "\n").map { RuleSchemeRuleset(groupName: group.name, resource: .inline(String($0))) }
+            + [RuleSchemeRuleset(groupName: group.name, resource: .inline("FINAL"))], isBundled: false)
+        return ConfigurationGenerator().generate(nodes: nodes, scheme: scheme, target: target,
+                                                 preferRuleSets: false, surgeDialect: surgeDialect).content
+    }
+
     private func vmessLink(_ fields: [String: String]) -> String {
         var object = ["v": "2", "ps": "VMess", "add": "vm.example.com", "port": "80", "id": uuid, "aid": "0"]
         object.merge(fields) { _, new in new }
@@ -449,5 +461,260 @@ final class ProtocolAuditTests: XCTestCase {
             XCTAssertFalse(text.contains("a.example.com"), target.name)
             XCTAssertFalse(text.contains("b.example.com"), target.name)
         }
+    }
+
+    // MARK: - 2026-12 configuration-writing audit
+
+    private let mihomoTargets: [ClientTarget] = [.clash, .clashApple, .clashVerge, .clashMac, .flClash,
+                                                  .mihomoParty, .clashMi, .karing, .pharos]
+
+    func testClashRuleLinesQuoteGroupNamesAPlainScalarWouldCut() {
+        let trojan = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        for target in mihomoTargets {
+            for name in ["Node #1", "A: B"] {
+                let group = RuleSchemeGroup(name: name, kind: .select, members: [.nodePattern(".*"), .reference("DIRECT")])
+                let text = schemeContent([trojan], rules: "DOMAIN,example.com", group: group, target)
+                // mihomo read `- MATCH,A: B` as a mapping and `Node #1` as a comment.
+                XCTAssertFalse(text.contains("  - MATCH,\(name)\n"), "\(target): \(text)")
+                XCTAssertTrue(text.contains("  - \"MATCH,\(name)\"\n") || !text.contains("MATCH,"), "\(target): \(text)")
+            }
+            // Ordinary rules stay plain.
+            XCTAssertTrue(schemeContent([trojan], rules: "DOMAIN,example.com", target).contains("  - DOMAIN,example.com,"), target.name)
+        }
+    }
+
+    func testYAMLEscapesControlAndUnicodeLineSeparators() {
+        let node = ProxyNode(kind: .trojan, name: "A\u{2028}B\u{07}C\u{85}D", server: "t.example.com", port: 443,
+                             password: "p\u{1B}w", rawURI: "")
+        for target in mihomoTargets {
+            let text = content([node], target)
+            XCTAssertFalse(text.unicodeScalars.contains { [0x07, 0x1B, 0x85, 0x2028].contains($0.value) }, target.name)
+            XCTAssertTrue(text.contains("\"p\\x1Bw\""), "\(target): \(text)")
+        }
+        let tailnetEscaped = ConfigurationGenerator.yamlEscaped(ConfigurationGenerator.collapsingLineBreaks("a\u{2029}b\u{01}"))
+        XCTAssertEqual(tailnetEscaped, "a b\\x01")
+    }
+
+    func testClashSSRAndSOCKS5CarryUDP() {
+        var ssr = ProxyNode(kind: .shadowsocksR, name: "SSR", server: "s.example.com", port: 8388,
+                            cipher: "aes-256-cfb", password: "pw", protocolName: "origin", obfs: "plain", rawURI: "ssr://x")
+        ssr.udpRelayEnabled = false
+        var socks = ProxyNode(kind: .socks5, name: "S5", server: "5.example.com", port: 1080, rawURI: "")
+        socks.udpRelayEnabled = true
+        for target in mihomoTargets where target != .pharos {
+            let text = content([ssr, socks], target)
+            guard text.contains("type: ssr") else { continue }
+            XCTAssertTrue(text.contains("type: ssr\n") && text.contains("    udp: false"), "\(target): \(text)")
+            XCTAssertTrue(text.contains("type: socks5"), target.name)
+            XCTAssertTrue(text.contains("    udp: true"), "\(target): \(text)")
+        }
+    }
+
+    func testV2RayPluginTLSKeepsSkipCertVerify() {
+        var node = ProxyNode(kind: .shadowsocks, name: "SS", server: "s.example.com", port: 443,
+                             cipher: "aes-128-gcm", password: "pw", rawURI: "")
+        node.plugin = "v2ray-plugin"
+        node.transport = "WS"
+        node.tls = true
+        node.skipCertificateVerification = true
+        for target in mihomoTargets {
+            let text = content([node], target)
+            guard text.contains("plugin: v2ray-plugin") else { continue }
+            XCTAssertTrue(text.contains("      tls: true\n      skip-cert-verify: true"), "\(target): \(text)")
+        }
+        // An upper-case transport no longer drops the node.
+        XCTAssertTrue(content([node], .clashMi).contains("plugin: v2ray-plugin"))
+    }
+
+    func testTransportComparisonIgnoresCase() throws {
+        var node = try XCTUnwrap(parser.parseURI(vmessLink(["net": "ws", "path": "/ws", "host": "cdn.example.com"])))
+        node.transport = "WS"
+        let clash = content([node], .clashMi)
+        XCTAssertTrue(clash.contains("network: \"ws\"\n    ws-opts:"), clash)
+        let singBox = content([node], .singBox)
+        XCTAssertNotNil(singBox.range(of: "\"type\"\\s*:\\s*\"ws\"", options: .regularExpression), singBox)
+        let link = ProxyNodeShareLinkGenerator().canonicalLink(for: node)
+        let decoded = try XCTUnwrap(Data(base64Encoded: String(link.dropFirst("vmess://".count))))
+        XCTAssertTrue(String(decoding: decoded, as: UTF8.self).contains("\"net\":\"ws\""))
+    }
+
+    func testMultiValueALPNIsQuotedNotPercentEncoded() {
+        var node = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        node.alpn = "h2,http/1.1"
+        for target in [ClientTarget.surge, .surgeMac, .loon] {
+            let text = content([node], target)
+            XCTAssertTrue(text.contains("alpn=\"h2,http/1.1\""), "\(target): \(text)")
+            XCTAssertFalse(text.contains("%2C"), target.name)
+        }
+        node.alpn = "h2"
+        XCTAssertTrue(content([node], .loon).contains("alpn=h2"))
+    }
+
+    func testLoonRealityUsesSNI() throws {
+        let node = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@r.example.com:443?security=reality&sni=www.apple.com&pbk=AAAA&sid=01&fp=chrome&flow=xtls-rprx-vision#R"
+        ))
+        let text = content([node], .loon)
+        XCTAssertTrue(text.contains("sni=www.apple.com"), text)
+        XCTAssertFalse(text.contains("tls-name=www.apple.com"), text)
+    }
+
+    func testSurgeTrustTunnelCarriesCertificatePin() {
+        var node = ProxyNode(kind: .trustTunnel, name: "TT", server: "tt.example.com", port: 443,
+                             password: "pw", username: "u", rawURI: "")
+        node.certificateFingerprint = "AA:BB"
+        node.trustTunnel = TrustTunnelOptions()
+        let text = content([node], .surge)
+        guard text.contains("= trust-tunnel") else { return XCTFail(text) }
+        XCTAssertTrue(text.contains("server-cert-fingerprint-sha256=AABB"), text)
+    }
+
+    func testSurgeSkipsSnellObfsTheVersionCannotCarry() {
+        func snell(_ version: Int, _ obfs: String?) -> ProxyNode {
+            var node = ProxyNode(kind: .snell, name: "S\(version)\(obfs ?? "")", server: "snell.example", port: 443,
+                                 password: "a-long-enough-psk", version: version, rawURI: "")
+            node.obfs = obfs
+            return node
+        }
+        // Surge: v1-v3 http/tls, v4/v5 http only, v6 none.
+        let cases: [(ProxyNode, Bool)] = [(snell(6, "http"), false), (snell(6, nil), true), (snell(4, "tls"), false),
+                                          (snell(4, "http"), true), (snell(3, "tls"), true)]
+        for (node, written) in cases {
+            for target in [ClientTarget.surge, .surgeMac] {
+                XCTAssertEqual(content([node], target).contains("\(node.name) = snell"), written, "\(target) \(node.name)")
+            }
+        }
+    }
+
+    func testSourceAddressRulesNeverLoseTheirOption() {
+        let trojan = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        // `src` matches the client address; writing the rule without it would
+        // match the destination instead.
+        // (mihomo and Karing document `src`, Surge has its own SRC-IP.)
+        for target in [ClientTarget.loon, .quanx, .shadowrocket, .clash, .egern] {
+            let text = schemeContent([trojan], rules: "IP-CIDR,192.168.1.0/24,src", target)
+            XCTAssertFalse(text.contains("192.168.1.0/24"), "\(target): \(text)")
+        }
+    }
+
+    func testIPRulesSkipResolutionOnEveryCompiledTarget() {
+        let trojan = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        // QuanX's filter syntax has no resolution flag.
+        for target in [ClientTarget.surge, .loon, .shadowrocket, .clash, .clashMi, .clashApple, .pharos] {
+            let text = schemeContent([trojan], rules: "IP-CIDR,203.0.113.0/24", target)
+            XCTAssertTrue(text.range(of: "203.0.113.0/24,[^\\n]*no-resolve", options: [.regularExpression, .caseInsensitive]) != nil,
+                          "\(target): \(text)")
+        }
+        let egern = schemeContent([trojan], rules: "IP-CIDR,203.0.113.0/24", .egern)
+        XCTAssertTrue(egern.contains("match: \"203.0.113.0/24\"\n      no_resolve: true\n"), egern)
+    }
+
+    func testMihomoDNSDeclaresIPv6Explicitly() {
+        let trojan = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        // mihomo's dns.ipv6 defaults to false independently of the top-level switch.
+        for target in [ClientTarget.clashMi, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashApple, .pharos] {
+            let text = content([trojan], target)
+            let dns = text.components(separatedBy: "\ndns:\n").dropFirst().first ?? ""
+            XCTAssertTrue(dns.hasPrefix("  enable: true") || dns.contains("\n  ipv6: "), "\(target): \(dns.prefix(300))")
+            XCTAssertTrue(dns.contains("  ipv6: "), "\(target): \(dns.prefix(300))")
+        }
+    }
+
+    func testPortHoppingRangesUseEachClientsSeparator() {
+        var node = ProxyNode(kind: .hysteria2, name: "H", server: "h.example.com", port: 443, password: "pw", rawURI: "")
+        node.portHopping = "20000:30000,40000"
+        XCTAssertTrue(content([node], .clashMi).contains("ports: \"20000-30000,40000\""), content([node], .clashMi))
+        let singBox = content([node], .singBox)
+        XCTAssertTrue(singBox.contains("\"20000:30000\""), singBox)
+        XCTAssertFalse(singBox.contains("20000:30000:"), singBox)
+    }
+
+    func testVLESSShareLinkKeepsVisionFlowOverPlainTLS() throws {
+        let node = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@v.example.com:443?security=tls&sni=v.example.com&flow=xtls-rprx-vision#V"
+        ))
+        let link = ProxyNodeShareLinkGenerator().canonicalLink(for: node)
+        XCTAssertTrue(link.contains("flow=xtls-rprx-vision"), link)
+        XCTAssertEqual(try XCTUnwrap(parser.parseURI(link)).flow, "xtls-rprx-vision")
+    }
+
+    func testQuanXRegexEscapesLiteralCommasOnly() {
+        XCTAssertEqual(ConfigurationGenerator.quanXRegexValue("^(A,B|C)$"), "^(A\\x2CB|C)$")
+        XCTAssertEqual(ConfigurationGenerator.quanXRegexValue("[,]x{1,3}"), "[\\x2C]x{1,3}")
+    }
+
+    func testMihomoGUIsKeepDocumentedGroupOptions() {
+        let nodes = [ProxyNode(kind: .trojan, name: "A", server: "a.example.com", port: 443, password: "pw", rawURI: "")]
+        let parameters = ["max-failed-times": "3", "exclude-type": "Direct", "exclude-filter": "^B$", "disable-udp": "true"]
+        func output(_ target: ClientTarget, kind: RuleSchemeGroup.Kind = .urlTest, algorithm: String? = nil) -> String {
+            let group = RuleSchemeGroup(name: "Auto", kind: kind, members: [.nodePattern(".*")], algorithm: algorithm,
+                                        sourceFormat: "clash", parameters: parameters)
+            let scheme = RuleScheme(id: "o", name: "O", summary: "", groups: [group],
+                                    rulesets: [.init(groupName: "Auto", resource: .inline("FINAL"))], isBundled: false)
+            return ConfigurationGenerator().generate(nodes: nodes, scheme: scheme, target: target).content
+        }
+        for target in [ClientTarget.clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi] {
+            let text = output(target)
+            for key in ["max-failed-times: 3", "exclude-type:", "exclude-filter:", "disable-udp: true"] {
+                XCTAssertTrue(text.contains(key), "\(target) \(key)")
+            }
+            XCTAssertTrue(output(target, kind: .loadBalance, algorithm: "sticky-sessions").contains("strategy: sticky-sessions"), target.name)
+        }
+        // The Clash app's clash.md lists exclude-filter and disable-udp only.
+        let apple = output(.clashApple)
+        XCTAssertTrue(apple.contains("exclude-filter:") && apple.contains("disable-udp: true"), apple)
+        XCTAssertFalse(apple.contains("max-failed-times") || apple.contains("exclude-type"), apple)
+        XCTAssertTrue(output(.clashApple, kind: .loadBalance, algorithm: "sticky-sessions").contains("strategy: sticky-sessions"))
+        XCTAssertFalse(output(.pharos).contains("max-failed-times"))
+    }
+
+    func testClashVMessAndVLESSOverTLSKeepALPN() throws {
+        var vless = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@v.example.com:443?security=tls&sni=v.example.com&type=ws&path=%2Fws#V"
+        ))
+        vless.alpn = "http/1.1"
+        var vmess = try XCTUnwrap(parser.parseURI(vmessLink(["net": "ws", "path": "/ws", "tls": "tls", "port": "443"])))
+        vmess.alpn = "h2"
+        for target in mihomoTargets {
+            let text = content([vless, vmess], target)
+            XCTAssertTrue(text.contains("http/1.1"), "\(target): \(text)")
+            XCTAssertTrue(text.contains("alpn:"), "\(target): \(text)")
+        }
+    }
+
+    func testQuanXSimpleObfsTLSAndReality() throws {
+        var ss = ProxyNode(kind: .shadowsocks, name: "SS", server: "s.example.com", port: 443,
+                           cipher: "aes-128-gcm", password: "pw", rawURI: "")
+        ss.obfs = "tls"
+        ss.obfsParam = "cover.example.com"
+        ss.tls = true
+        let ssLine = content([ss], .quanx)
+        XCTAssertTrue(ssLine.contains("obfs=tls, obfs-host=cover.example.com"), ssLine)
+        XCTAssertFalse(ssLine.contains("over-tls"), ssLine)
+
+        var reality = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@r.example.com:443?security=reality&sni=www.apple.com&pbk=AAAA&sid=01&flow=xtls-rprx-vision#R"
+        ))
+        reality.tls = false
+        let quanx = content([reality], .quanx)
+        XCTAssertTrue(quanx.contains("reality-base64-pubkey=AAAA"), quanx)
+        XCTAssertTrue(quanx.contains("vless-flow="), quanx)
+    }
+
+    func testSurfboardKeepsToTheManual() {
+        let trojan = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        let rules = "PROCESS-NAME,curl\nURL-REGEX,^http://x\\.example/"
+        XCTAssertEqual(ConfigurationGenerator.surfboardRejectSubstitute(for: "REJECT-DROP"), "REJECT")
+        XCTAssertEqual(ConfigurationGenerator.surfboardRejectSubstitute(for: "REJECT-NO-DROP"), "REJECT")
+        let smart = RuleSchemeGroup(name: "Proxy", kind: .smart, members: [.nodePattern(".*")])
+        let text = schemeContent([trojan], rules: rules, group: smart, .surge, surgeDialect: .surfboard)
+        XCTAssertFalse(text.contains("= smart"), text)
+        XCTAssertFalse(text.contains("icon-url"), text)
+        XCTAssertFalse(text.contains("[Ruleset "), text)
+        XCTAssertFalse(text.contains("URL-REGEX"), text)
+        XCTAssertTrue(text.contains("PROCESS-NAME,curl"), text)
+        // Surge itself keeps all of them.
+        let surge = schemeContent([trojan], rules: rules, group: smart, .surge)
+        XCTAssertTrue(surge.contains("URL-REGEX"), surge)
     }
 }

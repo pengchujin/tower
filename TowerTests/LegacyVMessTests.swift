@@ -275,3 +275,21 @@ final class LegacyVMessTests: XCTestCase {
         }
     }
 }
+
+extension LegacyVMessTests {
+    /// Shadowrocket / QuanX `tls-verification=true` means *verify*; only
+    /// `allowInsecure=1` (or `tls-verification=false`) skips the check.
+    func testTLSVerificationIsNotInverted() {
+        let parser = SubscriptionParser()
+        let endpoint = Data("auto:5d1c3d8f-77b7-45c7-98c7-6fa54d37766e@203.0.113.9:443".utf8).base64EncodedString()
+        func skip(_ query: String) -> Bool? {
+            parser.parseURI("vmess://\(endpoint)?remarks=V&tls=1&\(query)")?.skipCertificateVerification
+        }
+        XCTAssertEqual(skip("tls-verification=1"), false)
+        XCTAssertEqual(skip("tls-verification=true"), false)
+        XCTAssertEqual(skip("tls-verification=0"), true)
+        XCTAssertEqual(skip("tls-verification=false"), true)
+        XCTAssertEqual(skip("allowInsecure=1"), true)
+        XCTAssertEqual(skip("allowInsecure=0"), false)
+    }
+}

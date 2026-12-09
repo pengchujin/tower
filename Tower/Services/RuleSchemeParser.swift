@@ -113,8 +113,13 @@ struct RuleSchemeParser {
         isBundled: Bool = false,
         useSelectedNodes: Bool = false
     ) throws -> RuleScheme {
+        // A UTF-8 BOM is not whitespace to Foundation or ICU, so it would hide
+        // a leading `{`, `proxy-groups:` or `[General]` from every check below.
+        let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
         let networkSettings = parseNetworkSettings(in: text)
-        if text.lowercased().contains("[policy]") {
+        // Only a real section header selects Quantumult X: the same word in a
+        // comment or a rule of another dialect must not reroute the file.
+        if text.range(of: #"(?im)^[ \t]*\[policy\][ \t\r]*$"#, options: .regularExpression) != nil {
             return try nativeScheme(text: text, id: id, name: name, summary: summary,
                                     sourceURLString: sourceURLString, isBundled: isBundled, format: "quanx")
         }
@@ -329,7 +334,10 @@ struct RuleSchemeParser {
                     drafts.append((name, type, strings(item["proxies"]).map { builtinAliases[$0] ?? $0 }, item))
                 }
                 let providers = root["rule-providers"] as? [String: [String: Any]] ?? [:]
-                func appendClashRule(_ raw: String) throws {
+                func appendClashRule(_ source: String) throws {
+                    // `'  MATCH,PROXY'` keeps its spaces inside quotes; cutting
+                    // "MATCH" by position would then leave `FINALCH,PROXY`.
+                    let raw = source.trimmingCharacters(in: .whitespaces)
                     let fields = surgeFields(raw)
                     if fields.first?.uppercased() == "RULE-SET", fields.count >= 3 {
                         guard let provider = providers[fields[1]] else { throw RuleSchemeParseError.unsupportedSyntax }
@@ -486,7 +494,14 @@ struct RuleSchemeParser {
                 members.append(.nodePattern(".*"))
                 sourcePatterns.append(".*")
             }
-            if item["use"] != nil || item["urls"] != nil || parameters["include-all"] == "true" || parameters["include-all-proxies"] == "true" {
+            // mihomo's `include-all-providers` pulls in every provider's nodes;
+            // providers are Tower's selected nodes here, which the member
+            // pattern below already expresses, so the key is not kept as an
+            // unrepresented option.
+            let includesAllProviders = format == "clash" && parameters["include-all-providers"] == "true"
+            if includesAllProviders { parameters.removeValue(forKey: "include-all-providers") }
+            if item["use"] != nil || item["urls"] != nil || parameters["include-all"] == "true"
+                || parameters["include-all-proxies"] == "true" || includesAllProviders {
                 let pattern = parameters["filter"] ?? ".*"
                 members.append(.nodePattern(pattern))
                 sourcePatterns.append(pattern)
@@ -649,8 +664,13 @@ struct RuleSchemeParser {
             var testURLString: String?
             var interval: Int?
             var tolerance: Int?
-            let usesInclusion = entry.fields.contains {
-                $0.lowercased().hasPrefix("policy-path=") || $0.lowercased().hasPrefix("include-other-group=") || $0.lowercased().hasPrefix("include-all-proxies=")
+            // Surge accepts spaces around `=`; the same key normalization as
+            // `patterns(in:)` keeps `include-all-proxies = true` from becoming
+            // an empty group.
+            let usesInclusion = entry.fields.contains { field in
+                guard let separator = field.firstIndex(of: "=") else { return false }
+                let key = field[..<separator].trimmingCharacters(in: .whitespaces).lowercased()
+                return ["policy-path", "include-other-group", "include-all-proxies"].contains(key)
             }
             if usesInclusion || entry.kind == .smart {
                 members = patterns(in: entry.name, visiting: []).map(RuleSchemeGroupMember.nodePattern)
@@ -726,6 +746,46 @@ struct RuleSchemeParser {
         var inGeneral = false
         var inClashDNS = false
         var clashDNSList: String?
+        var clashDNSListIndent: Int?
+        var clashDNSChildIndent: Int?
+
+        func clashDNSItem(_ raw: String) -> String {
+            var value = raw.trimmingCharacters(in: .whitespaces)
+            // A trailing `# note` is a comment; `…/dns-query#PROXY` is not.
+            if !(value.hasPrefix("\"") || value.hasPrefix("'")), let comment = value.range(of: " #") {
+                value = String(value[..<comment.lowerBound]).trimmingCharacters(in: .whitespaces)
+            }
+            return unquotedYAMLScalar(value)
+        }
+
+        func appendClashDNSServer(_ value: String, list clashDNSList: String) {
+            guard !value.isEmpty else { return }
+            switch clashDNSList {
+            case "default-nameserver":
+                dnsServers.append(value)
+            case "nameserver", "fallback":
+                // mihomo's `#<proxy>` suffix and a fallback list both mean a
+                // resolver meant to be reached through the proxy.
+                let parts = value.split(separator: "#", maxSplits: 1).map(String.init)
+                let options = parts.count > 1 ? parts[1].split(separator: "&").map(String.init) : []
+                var address = parts.first ?? value
+                if options.contains(where: { $0.lowercased() == "h3=true" }), address.lowercased().hasPrefix("https://") {
+                    address = "h3://" + address.dropFirst("https://".count)
+                }
+                let proxy = options.first { !$0.contains("=") }
+                let proxied = clashDNSList == "fallback"
+                    || (proxy.map { !["", "DIRECT"].contains($0.uppercased()) } ?? false)
+                if !isEncryptedDNS(address) {
+                    if !proxied { dnsServers.append(address) }
+                } else if proxied {
+                    remoteDNSServers.append(address)
+                } else {
+                    encryptedDNSServers.append(address)
+                }
+            default:
+                break
+            }
+        }
 
         for rawLine in lines {
             let indent = rawLine.prefix { $0 == " " }.count
@@ -742,6 +802,8 @@ struct RuleSchemeParser {
             if indent == 0, line == "dns:" {
                 inClashDNS = true
                 clashDNSList = nil
+                clashDNSListIndent = nil
+                clashDNSChildIndent = nil
                 continue
             }
             if indent == 0, line.contains(":") {
@@ -776,36 +838,28 @@ struct RuleSchemeParser {
             }
 
             guard inClashDNS else { continue }
-            if indent == 2, line.hasSuffix(":"), !line.hasPrefix("-") {
-                clashDNSList = String(line.dropLast()).lowercased()
+            // YAML lets a block list sit at its key's own indentation
+            // (`  nameserver:` / `  - 1.1.1.1`) and lets the keys use any
+            // indentation, and many profiles write `nameserver: [a, b]`.
+            if line.hasPrefix("- ") {
+                guard let clashDNSList, let listIndent = clashDNSListIndent, indent >= listIndent else { continue }
+                appendClashDNSServer(clashDNSItem(String(line.dropFirst(2))), list: clashDNSList)
                 continue
             }
-            guard indent >= 4, line.hasPrefix("- "), let clashDNSList else { continue }
-            let value = unquotedYAMLScalar(String(line.dropFirst(2)))
-            switch clashDNSList {
-            case "default-nameserver":
-                dnsServers.append(value)
-            case "nameserver", "fallback":
-                // mihomo's `#<proxy>` suffix and a fallback list both mean a
-                // resolver meant to be reached through the proxy.
-                let parts = value.split(separator: "#", maxSplits: 1).map(String.init)
-                let options = parts.count > 1 ? parts[1].split(separator: "&").map(String.init) : []
-                var address = parts.first ?? value
-                if options.contains(where: { $0.lowercased() == "h3=true" }), address.lowercased().hasPrefix("https://") {
-                    address = "h3://" + address.dropFirst("https://".count)
+            if clashDNSChildIndent == nil { clashDNSChildIndent = indent }
+            guard indent == clashDNSChildIndent, let colon = line.firstIndex(of: ":") else { continue }
+            let key = unquotedYAMLScalar(line[..<colon].trimmingCharacters(in: .whitespaces)).lowercased()
+            let rest = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            clashDNSList = nil
+            clashDNSListIndent = nil
+            if rest.isEmpty || rest.hasPrefix("#") {
+                clashDNSList = key
+                clashDNSListIndent = indent
+            } else if rest.hasPrefix("["), let close = rest.lastIndex(of: "]") {
+                let inner = rest[rest.index(after: rest.startIndex)..<close]
+                for item in surgeFields(String(inner)) where !item.isEmpty {
+                    appendClashDNSServer(clashDNSItem(item), list: key)
                 }
-                let proxy = options.first { !$0.contains("=") }
-                let proxied = clashDNSList == "fallback"
-                    || (proxy.map { !["", "DIRECT"].contains($0.uppercased()) } ?? false)
-                if !isEncryptedDNS(address) {
-                    if !proxied { dnsServers.append(address) }
-                } else if proxied {
-                    remoteDNSServers.append(address)
-                } else {
-                    encryptedDNSServers.append(address)
-                }
-            default:
-                break
             }
         }
 
@@ -1102,12 +1156,20 @@ struct SchemeYAMLReader {
     // Mapping order is meaningful for Egern's priorities, including aliases.
     private var anchorOrders: [String: [String]] = [:]
     private var lastMappingOrder: [String]?
+    /// `|` / `>` block contents, already folded and chomped. A logical line
+    /// refers to one through ``blockScalarMarker`` so the content never goes
+    /// through comment stripping or bracket matching.
+    private var blockScalars: [String] = []
+    /// U+FFFF is a Unicode noncharacter, so no real document starts a value with it.
+    private static let blockScalarMarker = "\u{FFFF}block:"
 
-    init(_ text: String) { source = text }
+    init(_ text: String) {
+        source = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+    }
 
     mutating func read() throws -> Any {
         guard source.utf8.count <= 8 * 1_024 * 1_024 else { throw RuleSchemeParseError.unsupportedSyntax }
-        lines = try Self.logicalLines(source)
+        (lines, blockScalars) = try Self.logicalLines(source)
         guard let first = lines.first else { return [String: Any]() }
         let result = try block(first.indent)
         guard index == lines.count else { throw RuleSchemeParseError.unsupportedSyntax }
@@ -1234,9 +1296,17 @@ struct SchemeYAMLReader {
             lastMappingOrder = mapping.order
             return mapping.value
         }
-        if text.hasPrefix("\"") {
-            guard let data = "[\(text)]".data(using: .utf8), let array = try? JSONSerialization.jsonObject(with: data) as? [String], let value = array.first else { throw RuleSchemeParseError.unsupportedSyntax }
+        if text.hasPrefix(Self.blockScalarMarker) {
+            guard let number = Int(text.dropFirst(Self.blockScalarMarker.count)), blockScalars.indices.contains(number) else {
+                throw RuleSchemeParseError.unsupportedSyntax
+            }
+            let value = blockScalars[number]
+            remainingBytes -= value.utf8.count
+            guard remainingBytes >= 0 else { throw RuleSchemeParseError.unsupportedSyntax }
             return value
+        }
+        if text.hasPrefix("\"") {
+            return try Self.doubleQuoted(text)
         }
         if text.hasPrefix("'") {
             guard text.count >= 2, text.hasSuffix("'") else { throw RuleSchemeParseError.unsupportedSyntax }
@@ -1275,11 +1345,18 @@ struct SchemeYAMLReader {
 
     /// Fold flow collections into logical lines while preserving quoted regexes,
     /// URLs and comment markers. Documents are deliberately not concatenated.
-    private static func logicalLines(_ source: String) throws -> [Line] {
-        var result: [Line] = [], pending = "", indent = 0
+    /// Block scalars (`|`, `>`) are collected verbatim and replaced by a marker.
+    private static func logicalLines(_ source: String) throws -> (lines: [Line], blocks: [String]) {
+        var result: [Line] = [], blocks: [String] = [], pending = "", indent = 0
         var brackets: [Character] = [], quote: Character?, escaped = false
         var ended = false, started = false
-        for raw in source.components(separatedBy: .newlines) {
+        // `.newlines` splits CRLF into two lines, which inside a block scalar
+        // would read as an extra blank line after every line.
+        let rawLines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+        var lineIndex = 0
+        while lineIndex < rawLines.count {
+            let raw = rawLines[lineIndex]
+            lineIndex += 1
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if pending.isEmpty, trimmed == "---" || trimmed == "..." {
                 if trimmed == "---" {
@@ -1297,9 +1374,14 @@ struct SchemeYAMLReader {
                     break
                 } else if Self.opensQuote(character, after: position == raw.startIndex ? nil : raw[raw.index(before: position)]) { quote = character }
                 else if character == "[" || character == "{" {
-                    guard brackets.count < 64 else { throw RuleSchemeParseError.unsupportedSyntax }
-                    brackets.append(character)
-                } else if character == "]" || character == "}" {
+                    // In block context a bracket only opens a flow collection
+                    // where a value starts; inside a plain scalar such as the
+                    // regex `(?i)香港\]` it is an ordinary character.
+                    if !brackets.isEmpty || Self.startsValue(clean) {
+                        guard brackets.count < 64 else { throw RuleSchemeParseError.unsupportedSyntax }
+                        brackets.append(character)
+                    }
+                } else if character == "]" || character == "}", !brackets.isEmpty {
                     guard brackets.popLast() == (character == "]" ? "[" : "{") else { throw RuleSchemeParseError.unsupportedSyntax }
                 }
                 clean.append(character)
@@ -1312,6 +1394,23 @@ struct SchemeYAMLReader {
                 indent = raw.prefix { $0 == " " }.count
                 guard !raw.prefix(while: { $0.isWhitespace }).contains("\t") else { throw RuleSchemeParseError.unsupportedSyntax }
             }
+            if pending.isEmpty, brackets.isEmpty, quote == nil, let header = Self.blockScalarHeader(clean) {
+                var content: [String] = []
+                while lineIndex < rawLines.count {
+                    let next = rawLines[lineIndex]
+                    let isBlank = next.trimmingCharacters(in: .whitespaces).isEmpty
+                    guard isBlank || next.prefix(while: { $0 == " " }).count > indent else { break }
+                    content.append(next)
+                    lineIndex += 1
+                }
+                guard blocks.count < 4_096 else { throw RuleSchemeParseError.unsupportedSyntax }
+                let value = try Self.blockScalar(content, parentIndent: indent, header: header)
+                let marker = blockScalarMarker + String(blocks.count)
+                blocks.append(value)
+                result.append(Line(indent: indent, text: header.prefix.isEmpty ? marker : header.prefix + " " + marker))
+                started = true
+                continue
+            }
             pending += (pending.isEmpty ? "" : " ") + clean
             if brackets.isEmpty, quote == nil {
                 result.append(Line(indent: indent, text: pending))
@@ -1320,7 +1419,172 @@ struct SchemeYAMLReader {
             }
         }
         guard pending.isEmpty, brackets.isEmpty, quote == nil else { throw RuleSchemeParseError.unsupportedSyntax }
-        return result
+        return (result, blocks)
+    }
+
+    /// Whether a value starts after `text`: at the start of a line, after a
+    /// `key: ` separator, a `- ` list indicator or an `&anchor `.
+    private static func startsValue(_ text: String) -> Bool {
+        guard let last = text.last else { return true }
+        guard last.isWhitespace else { return false }
+        var tokens = text.split(whereSeparator: \.isWhitespace)
+        if tokens.last?.hasPrefix("&") == true { tokens.removeLast() }
+        guard let previous = tokens.last else { return true }
+        return previous == "-" || previous.hasSuffix(":")
+    }
+
+    private struct BlockScalarHeader {
+        enum Chomping { case clip, strip, keep }
+        let prefix: String
+        let folded: Bool
+        let chomping: Chomping
+        let indentation: Int?
+    }
+
+    /// `key: |`, `key: >-`, `- |2` or a bare `|+`.
+    private static func blockScalarHeader(_ line: String) -> BlockScalarHeader? {
+        let token: Substring
+        var prefix = ""
+        if let space = line.lastIndex(where: \.isWhitespace) {
+            token = line[line.index(after: space)...]
+            prefix = String(line[..<space]).trimmingCharacters(in: .whitespaces)
+            guard prefix == "-" || prefix.hasSuffix(":") || prefix.hasSuffix(" -") else { return nil }
+        } else {
+            token = Substring(line)
+        }
+        guard let indicator = token.first, indicator == "|" || indicator == ">" else { return nil }
+        var chomping = BlockScalarHeader.Chomping.clip
+        var indentation: Int?
+        var sawChomping = false
+        for character in token.dropFirst() {
+            if character == "-" || character == "+", !sawChomping {
+                sawChomping = true
+                chomping = character == "-" ? .strip : .keep
+            } else if let digit = character.wholeNumberValue, (1...9).contains(digit), indentation == nil {
+                indentation = digit
+            } else {
+                return nil
+            }
+        }
+        return BlockScalarHeader(prefix: prefix, folded: indicator == ">", chomping: chomping, indentation: indentation)
+    }
+
+    private static func blockScalar(_ rawLines: [String], parentIndent: Int, header: BlockScalarHeader) throws -> String {
+        let firstContent = rawLines.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let contentIndent = header.indentation.map { parentIndent + $0 }
+            ?? firstContent.map { line in line.prefix(while: { $0 == " " }).count }
+            ?? parentIndent + 1
+        var lines: [String] = []
+        for line in rawLines {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                lines.append("")
+                continue
+            }
+            guard line.prefix(while: { $0 == " " }).count >= contentIndent else { throw RuleSchemeParseError.unsupportedSyntax }
+            lines.append(String(line.dropFirst(contentIndent)))
+        }
+        var trailingBlankLines = 0
+        while lines.last == "" {
+            lines.removeLast()
+            trailingBlankLines += 1
+        }
+        guard !lines.isEmpty else {
+            return header.chomping == .keep ? String(repeating: "\n", count: trailingBlankLines) : ""
+        }
+        var body = ""
+        if header.folded {
+            // Adjacent text lines fold into one with a space, a blank line is a
+            // line break, and more-indented lines keep their own breaks.
+            var previousWasText = false
+            for line in lines {
+                if line.isEmpty {
+                    body += "\n"
+                    previousWasText = false
+                } else if line.first?.isWhitespace == true {
+                    if previousWasText { body += "\n" }
+                    body += line + "\n"
+                    previousWasText = false
+                } else {
+                    if previousWasText { body += " " }
+                    body += line
+                    previousWasText = true
+                }
+            }
+            if body.hasSuffix("\n") { body.removeLast() }
+        } else {
+            body = lines.joined(separator: "\n")
+        }
+        switch header.chomping {
+        case .strip: return body
+        case .clip: return body + "\n"
+        case .keep: return body + "\n" + String(repeating: "\n", count: trailingBlankLines)
+        }
+    }
+
+    /// YAML double-quoted scalar. JSON's escapes are a subset: YAML also has
+    /// `\xNN`, `\UNNNNNNNN`, `\0`, `\e`, `\_` and others that real profiles use
+    /// for flags and non-breaking spaces.
+    static func doubleQuoted(_ text: String) throws -> String {
+        let scalars = Array(text.unicodeScalars)
+        guard scalars.count >= 2, scalars.first == "\"", scalars.last == "\"" else {
+            throw RuleSchemeParseError.unsupportedSyntax
+        }
+        let end = scalars.count - 1
+        var index = 1
+        var output = String.UnicodeScalarView()
+        func hex(_ count: Int) throws -> UInt32 {
+            guard index + count <= end else { throw RuleSchemeParseError.unsupportedSyntax }
+            var value: UInt32 = 0
+            for scalar in scalars[index..<(index + count)] {
+                guard let digit = Character(scalar).hexDigitValue else { throw RuleSchemeParseError.unsupportedSyntax }
+                value = value << 4 | UInt32(digit)
+            }
+            index += count
+            return value
+        }
+        let simpleEscapes: [Unicode.Scalar: Unicode.Scalar] = [
+            "0": "\u{0}", "a": "\u{7}", "b": "\u{8}", "t": "\t", "\t": "\t", "n": "\n", "v": "\u{B}",
+            "f": "\u{C}", "r": "\r", "e": "\u{1B}", " ": " ", "\"": "\"", "/": "/", "\\": "\\",
+            "N": "\u{85}", "_": "\u{A0}", "L": "\u{2028}", "P": "\u{2029}"
+        ]
+        while index < end {
+            let scalar = scalars[index]
+            index += 1
+            // An unescaped quote before the end means text after the string.
+            guard scalar != "\"" else { throw RuleSchemeParseError.unsupportedSyntax }
+            guard scalar == "\\" else {
+                output.append(scalar)
+                continue
+            }
+            guard index < end else { throw RuleSchemeParseError.unsupportedSyntax }
+            let escape = scalars[index]
+            index += 1
+            if let replacement = simpleEscapes[escape] {
+                output.append(replacement)
+                continue
+            }
+            var code: UInt32
+            switch escape {
+            case "x":
+                code = try hex(2)
+            case "u":
+                code = try hex(4)
+                // Generated YAML often carries JSON-style UTF-16 surrogate pairs.
+                if (0xD800...0xDBFF).contains(code), index + 1 < end, scalars[index] == "\\", scalars[index + 1] == "u" {
+                    index += 2
+                    let low = try hex(4)
+                    guard (0xDC00...0xDFFF).contains(low) else { throw RuleSchemeParseError.unsupportedSyntax }
+                    code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                }
+            case "U":
+                code = try hex(8)
+            default:
+                throw RuleSchemeParseError.unsupportedSyntax
+            }
+            guard let decoded = Unicode.Scalar(code) else { throw RuleSchemeParseError.unsupportedSyntax }
+            output.append(decoded)
+        }
+        return String(output)
     }
 
     private static func opensQuote(_ character: Character, after previous: Character?) -> Bool {
@@ -1337,7 +1601,8 @@ struct SchemeYAMLReader {
                 if character == active && (active == "'" || !escaped) { quote = nil }
             } else if Self.opensQuote(character, after: index == text.startIndex ? nil : text[text.index(before: index)]) { quote = character }
             else if character == "[" || character == "{" { depth += 1 }
-            else if character == "]" || character == "}" { depth -= 1 }
+            // A stray `]` in a plain key or value must not hide the separator.
+            else if character == "]" || character == "}" { depth = max(0, depth - 1) }
             else if character == ":", depth == 0 {
                 let next = text.index(after: index)
                 if flow || next == text.endIndex || text[next].isWhitespace {

@@ -694,6 +694,10 @@ final class AppModel {
         // After the reminder sync above, so showcase switches schedule nothing.
         if isShowcase { applyShowcaseSettings() }
         #endif
+
+        // Exported profiles and QR images from an earlier process carry
+        // credentials and nothing can still be sharing them (CLAUDE.md #10).
+        exportService.purgeTemporaryShareFiles(olderThan: 0)
     }
 
     #if DEBUG
@@ -3604,13 +3608,18 @@ final class AppModel {
             token: lanSharingToken,
             listenerEnvironment: listenerEnvironment,
             exactClientConfiguration: { [weak self] target in
-                self?.configuration(target: target, contentMode: .fullConfiguration)
-                    ?? GeneratedConfiguration(target: target, content: "", supportedNodeCount: 0, skippedNodeCount: 0, ruleCount: 0)
+                guard let self else {
+                    return GeneratedConfiguration(target: target, content: "", supportedNodeCount: 0, skippedNodeCount: 0, ruleCount: 0)
+                }
+                // Generation runs off the main actor; only the request snapshot is taken here.
+                return await self.configuration(for: self.configurationRequest(target: target, contentMode: .fullConfiguration))
             },
             nodeConfiguration: { [weak self] target in
-                self?.configuration(target: target, contentMode: .nodesOnly)
-                    ?? GeneratedConfiguration(target: target, content: "", supportedNodeCount: 0,
+                guard let self else {
+                    return GeneratedConfiguration(target: target, content: "", supportedNodeCount: 0,
                         skippedNodeCount: 0, ruleCount: 0, contentMode: .nodesOnly)
+                }
+                return await self.configuration(for: self.configurationRequest(target: target, contentMode: .nodesOnly))
             }
         ) { [weak self] format in
             guard let self else {
@@ -3622,12 +3631,12 @@ final class AppModel {
                     ruleCount: 0
                 )
             }
-            return self.configuration(
+            return await self.configuration(for: self.configurationRequest(
                 target: format.generationTarget,
                 contentMode: format.generationContentMode,
                 supportedKindsOverride: format.supportedKindsOverride,
                 surgeDialect: format.surgeDialect
-            )
+            ))
         }
         lanSubscriptionServer = server
 
@@ -3843,6 +3852,8 @@ final class AppModel {
         lanSharingURL = nil
         isLANSharingStarting = false
         lanSharingToken = LANSubscriptionAccessTokenStore.rotate()
+        DirectImportAccessTokenStore.rotate()
+        exportService.purgeTemporaryShareFiles(olderThan: 0)
 
         iCloudSyncEnabled = false
         CloudSyncPreference.setEnabled(false)
@@ -4002,6 +4013,9 @@ final class AppModel {
 
     func didEnterBackground() {
         performedForegroundOpenWork = false
+        // Recent files may still be in a share sheet or being copied by the
+        // app they were handed to, so only expired ones go here.
+        exportService.purgeTemporaryShareFiles(olderThan: ExportFileService.sharingGracePeriod)
     }
 
     func synchronizeWithCloud(showResult: Bool = false) async {

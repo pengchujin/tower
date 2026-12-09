@@ -282,12 +282,10 @@ struct TailnetConfigurationWriter {
     }
 
     private func yaml(_ value: String) -> String {
-        let escaped = value
-            .replacingOccurrences(of: "\r\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        // Same escaping as the main generator: line breaks (including
+        // U+2028/2029/0085) fold to spaces, other control characters become
+        // `\xNN` so the double-quoted scalar stays valid.
+        let escaped = ConfigurationGenerator.yamlEscaped(ConfigurationGenerator.collapsingLineBreaks(value))
         return "\"\(escaped)\""
     }
 }

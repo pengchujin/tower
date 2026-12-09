@@ -144,11 +144,14 @@ final class SingBoxGenerationTests: XCTestCase {
         let scheme = RuleScheme(id: "wg-test", name: "WG test", summary: "", groups: [
             RuleSchemeGroup(name: "Proxy", kind: .select, members: [.nodePattern(".*"), .reference("DIRECT")])
         ], rulesets: [RuleSchemeRuleset(groupName: "Proxy", resource: .inline("FINAL"))])
-        let schemeContent = generator.generate(nodes: [proxy], scheme: scheme, target: .singBox).content
-        let schemeJSON = try XCTUnwrap(
-            try JSONSerialization.jsonObject(with: Data(schemeContent.utf8)) as? [String: Any]
-        )
-        let configs = [try json(.singBox, nodes: [proxy]), schemeJSON]
+        func schemeJSON(_ target: ClientTarget) throws -> [String: Any] {
+            let content = generator.generate(nodes: [proxy], scheme: scheme, target: target).content
+            return try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        }
+        // Hiddify's v5 core renamed the legacy outbound to `wireguard_legacy`
+        // and rejects `type: wireguard` outbounds; hiddify-core 4.0+ reads endpoints.
+        let configs = [try json(.singBox, nodes: [proxy]), try schemeJSON(.singBox),
+                       try json(.hiddify, nodes: [proxy]), try schemeJSON(.hiddify)]
         for config in configs {
             let endpoints = try XCTUnwrap(config["endpoints"] as? [[String: Any]])
             XCTAssertEqual(endpoints.count, 1)
@@ -169,14 +172,14 @@ final class SingBoxGenerationTests: XCTestCase {
             let tag = try XCTUnwrap(endpoint["tag"] as? String)
             XCTAssertTrue(outbounds.contains { ($0["outbounds"] as? [String])?.contains(tag) == true })
         }
-        let hiddify = try json(.hiddify, nodes: [proxy])
-        XCTAssertNil(hiddify["endpoints"])
-        let wg = try XCTUnwrap((hiddify["outbounds"] as? [[String: Any]])?.first { $0["type"] as? String == "wireguard" })
-        XCTAssertNil(wg["address"])
-        XCTAssertEqual(wg["local_address"] as? [String], ["10.0.0.2/32", "fd00::2/128"])
-        XCTAssertEqual(wg["peer_public_key"] as? String, key)
-
-        XCTAssertTrue((hiddify["outbounds"] as? [[String: Any]])?.contains { $0["type"] as? String == "wireguard" } == true)
+        // SSH forces Hiddify's structured node subscription; WireGuard rides
+        // along as an endpoint there too.
+        let ssh = ProxyNode(kind: .ssh, name: "SSH", server: "ssh.example.com", port: 22, password: "pw",
+                            username: "tower", rawURI: "ssh://test")
+        let nodeOnly = generator.generateNodeSubscription(nodes: [proxy, ssh], target: .hiddify).content
+        let payload = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(nodeOnly.utf8)) as? [String: Any])
+        XCTAssertEqual((payload["endpoints"] as? [[String: Any]])?.first?["type"] as? String, "wireguard")
+        XCTAssertFalse((payload["outbounds"] as? [[String: Any]])?.contains { $0["type"] as? String == "wireguard" } ?? true)
     }
 
     func testCustomSchemeDNSIsPreservedWithIndependentBootstrapAndIPv4Only() throws {

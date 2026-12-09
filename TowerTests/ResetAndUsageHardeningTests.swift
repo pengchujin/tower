@@ -123,6 +123,13 @@ final class ResetCloudSafetyTests: XCTestCase {
 /// Every byte count Tower parses comes from the provider, and `Int64(Double)`
 /// traps rather than saturating.
 final class SubscriptionUsageOverflowTests: XCTestCase {
+    func testMillisecondExpiryIsReadAsSeconds() throws {
+        let seconds = try XCTUnwrap(SubscriptionUsage.parse(header: "total=10; expire=1796610062"))
+        let millis = try XCTUnwrap(SubscriptionUsage.parse(header: "total=10; expire=1796610062000"))
+        XCTAssertEqual(seconds.expiresAt, Date(timeIntervalSince1970: 1_796_610_062))
+        XCTAssertEqual(millis.expiresAt, seconds.expiresAt)
+    }
+
     func testAnAbsurdHeaderQuotaIsClampedInsteadOfCrashing() throws {
         let usage = try XCTUnwrap(
             SubscriptionUsage.parse(header: "upload=1e30; download=0; total=99999999999999999999")

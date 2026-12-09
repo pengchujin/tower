@@ -77,6 +77,43 @@ struct ManualNodeDraft: Equatable {
     private var shadowTLS: ShadowTLSOptions?
     private var shadowTLSUDPRelay: Bool?
     private var shadowTLSFingerprint: String?
+    /// Everything else the node carries that the form has no field for,
+    /// handed back unchanged by `makeNode()`. Without it, renaming an
+    /// imported node silently stripped port hopping, VLESS encryption, the
+    /// v2ray-plugin wrapper and the rest — the node still looked fine and
+    /// could no longer connect.
+    private var preserved: PreservedFields?
+
+    private struct PreservedFields: Equatable {
+        let kind: ProxyKind
+        let server: String
+        let transport: String?
+        let transportMode: String?
+        let plugin: String?
+        let pluginMux: Bool?
+        let fingerprint: String?
+        let vlessEncryption: String?
+        let portHopping: String?
+        let udpRelayEnabled: Bool?
+        let ssh: SSHOptions?
+        let hostsSourceServer: String?
+
+        init(_ node: ProxyNode) {
+            kind = node.kind
+            server = node.server
+            transport = node.transport
+            transportMode = node.transportMode
+            plugin = node.plugin == "v2ray-plugin" ? node.plugin : nil
+            pluginMux = node.plugin == "v2ray-plugin" ? node.pluginMux : nil
+            // REALITY's fingerprint is a form field; the others are not.
+            fingerprint = node.realityPublicKey == nil ? node.fingerprint : nil
+            vlessEncryption = node.vlessEncryption
+            portHopping = node.portHopping
+            udpRelayEnabled = node.udpRelayEnabled
+            ssh = node.ssh
+            hostsSourceServer = node.hostsSourceServer
+        }
+    }
     var kind: ProxyKind = .shadowsocks
     var name = ""
     var server = ""
@@ -236,6 +273,7 @@ struct ManualNodeDraft: Equatable {
     }
 
     init(node: ProxyNode) {
+        preserved = PreservedFields(node)
         masque = node.masque
         masqueUDP = node.udpRelayEnabled
         if node.shadowTLS != nil {
@@ -582,6 +620,9 @@ struct ManualNodeDraft: Equatable {
             node.udpRelayEnabled = shadowTLSUDPRelay
             node.fingerprint = shadowTLSFingerprint
         }
+        if let preserved, preserved.kind == kind {
+            restore(preserved, into: &node, usesReality: usesReality)
+        }
         if kind == .trustTunnel, node.trustTunnel?.clientRandomAuthKey != nil, !node.sendsTrustTunnelSNI {
             throw ManualNodeValidationError.trustTunnelAuthKeyNeedsSNI
         }
@@ -590,6 +631,50 @@ struct ManualNodeDraft: Equatable {
             throw ManualNodeValidationError.unsupportedProtocol
         }
         return node
+    }
+
+    /// Puts back what the form cannot show. Only for the protocol the node
+    /// was opened with — switching protocol starts from the form alone — and
+    /// never over a value the form does carry.
+    private func restore(_ preserved: PreservedFields, into node: inout ProxyNode, usesReality: Bool) {
+        node.portHopping = preserved.portHopping
+        if kind == .vless { node.vlessEncryption = preserved.vlessEncryption }
+        if let transport = node.transport, transport == preserved.transport {
+            node.transportMode = preserved.transportMode
+        }
+        if kind == .shadowsocks, node.shadowTLS == nil, let plugin = preserved.plugin,
+           (node.obfs ?? "none").lowercased() == "none" {
+            // v2ray-plugin is WebSocket (optionally over TLS); its Host, path
+            // and TLS switch are ordinary form fields and stay as edited.
+            node.plugin = plugin
+            node.pluginMux = preserved.pluginMux
+            node.transport = preserved.transport ?? "ws"
+            node.obfs = nil
+            node.obfsParam = nil
+        }
+        if !usesReality, node.shadowTLS == nil {
+            node.fingerprint = preserved.fingerprint
+        }
+        if kind != .masque, node.shadowTLS == nil {
+            node.udpRelayEnabled = preserved.udpRelayEnabled
+        }
+        if kind == .ssh, let original = preserved.ssh, var ssh = node.ssh {
+            ssh.hostKeyAlgorithms = original.hostKeyAlgorithms
+            // The passphrase belongs to the key it unlocks.
+            if ssh.privateKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+                == original.privateKey?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                ssh.privateKeyPassphrase = original.privateKeyPassphrase
+            }
+            // The form edits the first pinned key; the rest stay while it is
+            // unchanged.
+            if let first = ssh.hostKeys.first, first == original.hostKeys.first {
+                ssh.hostKeys = original.hostKeys
+            }
+            node.ssh = ssh
+        }
+        if node.server == preserved.server {
+            node.hostsSourceServer = preserved.hostsSourceServer
+        }
     }
 }
 

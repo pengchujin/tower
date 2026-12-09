@@ -1138,10 +1138,10 @@ private struct URLPanel: View {
     @MainActor
     private func renderQRCode() async {
         qrFailedURL = nil
-        // The address carries the access key, so the PNG is as sensitive as the
-        // link. The shared builder writes it with complete protection into a
-        // folder it purges before each render.
-        guard let artifact = await QRCodeShareArtifactBuilder.make(value: url.absoluteString, id: UUID()) else {
+        // The address carries the access key and this panel only displays the
+        // code (there is no "share QR" action), so it is rendered in memory
+        // and never written to disk.
+        guard let image = await QRCodeImageBuilder.make(value: url.absoluteString) else {
             guard !Task.isCancelled else { return }
             withAnimation(TowerMotion.selection(reduceMotion: reduceMotion)) {
                 qrFailedURL = url
@@ -1151,7 +1151,7 @@ private struct URLPanel: View {
         guard !Task.isCancelled else { return }
         withAnimation(TowerMotion.selection(reduceMotion: reduceMotion)) {
             qrRenderedURL = url
-            qrImage = artifact.image
+            qrImage = image
         }
     }
 }

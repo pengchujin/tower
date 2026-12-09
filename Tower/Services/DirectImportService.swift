@@ -104,8 +104,10 @@ struct ClientImportURLBuilder {
             let uniqueName = "\(displayName) \(formatter.string(from: importDate))"
             value = "karing://install-config?url=\(encode(uniqueURL.absoluteString))&name=\(encode(uniqueName))"
         case .shadowrocket:
+            // The remark is a URL fragment: a space or `#` in the name made
+            // the whole link invalid, so it is percent-encoded like the others.
             value = contentMode == .nodesOnly
-                ? "shadowrocket://add/\(configurationURL.absoluteString)#\(displayName)"
+                ? "shadowrocket://add/\(configurationURL.absoluteString)#\(encodedName)"
                 : "shadowrocket://config/add/\(configurationURL.absoluteString)"
         case .loon:
             if contentMode == .nodesOnly {
@@ -149,8 +151,14 @@ struct ClientImportURLBuilder {
             guard contentMode == .nodesOnly else {
                 throw DirectImportError.unsupportedTarget(target)
             }
+            // The resource line is comma-separated `key=value` pairs, so a `,`
+            // or `=` in the tag would end it early or add a bogus option.
+            let tag = displayName
+                .components(separatedBy: CharacterSet(charactersIn: ",=").union(.newlines).union(.controlCharacters))
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
             let resource: [String: [String]] = [
-                "server_remote": ["\(configurationURL.absoluteString), tag=\(displayName), as-policy=static"]
+                "server_remote": ["\(configurationURL.absoluteString), tag=\(tag.isEmpty ? TowerBrand.localizedName : tag), as-policy=static"]
             ]
             guard let data = try? JSONSerialization.data(withJSONObject: resource, options: [.sortedKeys]),
                   let json = String(data: data, encoding: .utf8) else {
@@ -179,6 +187,12 @@ enum DirectImportAccessTokenStore {
         if let existing = defaults.string(forKey: key), existing.count >= 24 {
             return existing
         }
+        return rotate(defaults: defaults)
+    }
+
+    /// Reset gives the loopback import path a new secret, as it does the LAN one.
+    @discardableResult
+    static func rotate(defaults: UserDefaults = .standard) -> String {
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         defaults.set(token, forKey: key)
         return token
@@ -187,9 +201,45 @@ enum DirectImportAccessTokenStore {
 
 @MainActor
 final class DirectImportService {
+    typealias BeginBackgroundTask = @MainActor (@escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
+    typealias EndBackgroundTask = @MainActor (UIBackgroundTaskIdentifier) -> Void
+
     private var server: LocalConfigurationServer?
     private var expirationTask: Task<Void, Never>?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private let beginBackgroundTask: BeginBackgroundTask
+    private let endBackgroundTask: EndBackgroundTask
+    private let holdsBackgroundAssertion: Bool
+    private let observers = NotificationObservers()
+
+    init(
+        holdsBackgroundAssertion: Bool = !TowerPlatform.isMac,
+        notificationCenter: NotificationCenter = .default,
+        beginBackgroundTask: @escaping BeginBackgroundTask = { expiration in
+            UIApplication.shared.beginBackgroundTask(withName: "TowerDirectImport", expirationHandler: expiration)
+        },
+        endBackgroundTask: @escaping EndBackgroundTask = { UIApplication.shared.endBackgroundTask($0) }
+    ) {
+        self.holdsBackgroundAssertion = holdsBackgroundAssertion
+        self.beginBackgroundTask = beginBackgroundTask
+        self.endBackgroundTask = endBackgroundTask
+        guard holdsBackgroundAssertion else { return }
+        // Back in the foreground the assertion is released but the server is
+        // kept; leaving again takes a new one, so the next client switch
+        // within the 3 minutes still finds the server running.
+        observers.observe(UIApplication.didBecomeActiveNotification, in: notificationCenter) { [weak self] in
+            self?.endBackgroundExecution()
+        }
+        observers.observe(UIApplication.willResignActiveNotification, in: notificationCenter) { [weak self] in
+            guard let self, self.server != nil else { return }
+            self.beginBackgroundExecution()
+        }
+    }
+
+    /// Whether the loopback server is currently serving, for tests.
+    var isServing: Bool { server != nil }
+    /// Whether a background assertion is currently held, for tests.
+    var holdsBackgroundTask: Bool { backgroundTask != .invalid }
 
     func prepare(_ configuration: GeneratedConfiguration) async throws -> URL {
         guard configuration.target.supportsDirectImport(mode: configuration.contentMode) else {
@@ -249,18 +299,40 @@ final class DirectImportService {
     }
 
     private func beginBackgroundExecution() {
-        guard !TowerPlatform.isMac else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "TowerDirectImport") { [weak self] in
-            Task { @MainActor in
-                self?.stop()
-            }
+        guard holdsBackgroundAssertion, backgroundTask == .invalid else { return }
+        // UIKit calls the expiration handler on the main thread and requires
+        // `endBackgroundTask` before it returns. Hopping through a `Task`
+        // returned first and left the assertion open, which the watchdog
+        // punishes. `stop()` ends it synchronously here, as the LAN lease does.
+        backgroundTask = beginBackgroundTask { [weak self] in
+            self?.stop()
         }
     }
 
     private func endBackgroundExecution() {
         guard backgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTask)
+        let identifier = backgroundTask
         backgroundTask = .invalid
+        endBackgroundTask(identifier)
+    }
+}
+
+/// Block-based notification observers removed when their owner goes away.
+/// Kept outside the main-actor service so its nonisolated `deinit` can clean up.
+private final class NotificationObservers: @unchecked Sendable {
+    private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+
+    /// UIKit posts application lifecycle notifications on the main thread;
+    /// delivering them in place (no queue) keeps the handler synchronous.
+    func observe(_ name: Notification.Name, in center: NotificationCenter, perform: @escaping @MainActor () -> Void) {
+        let token = center.addObserver(forName: name, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { perform() }
+        }
+        tokens.append((center, token))
+    }
+
+    deinit {
+        for (center, token) in tokens { center.removeObserver(token) }
     }
 }
 
@@ -284,7 +356,7 @@ final class LocalConfigurationServer: @unchecked Sendable {
     /// A stable, app-private endpoint lets clients recognize the next import as
     /// the same Tower profile. The listener still exists for only 3 minutes.
     var configurationURL: URL {
-        var base = URL(string: "http://127.0.0.1:\(Self.fixedLoopbackPort)/\(token)")!
+        var base = URL(string: "http://127.0.0.1:\(port)/\(token)")!
             .deletingLastPathComponent()
             .appendingPathComponent(profileName, isDirectory: true)
             .appendingPathComponent(token, isDirectory: true)
@@ -296,12 +368,22 @@ final class LocalConfigurationServer: @unchecked Sendable {
         return base.appendingPathComponent(fileName, isDirectory: false)
     }
     private var listener: NWListener?
-    private var didResumeStart = false
+    private let connections: LocalHTTPConnections
+    private let preferredPort: UInt16
+    /// The fixed port, unless another process holds it (see `start()`).
+    private(set) var port: UInt16
+
+    /// Open connections, for tests.
+    var openConnectionCount: Int { connections.count }
 
     init(
         configuration: GeneratedConfiguration,
-        token: String = DirectImportAccessTokenStore.loadOrCreate()
+        token: String = DirectImportAccessTokenStore.loadOrCreate(),
+        preferredPort: UInt16 = fixedLoopbackPort
     ) {
+        connections = LocalHTTPConnections(queue: queue)
+        self.preferredPort = preferredPort
+        port = preferredPort
         body = Data(configuration.content.utf8)
         ajsonBody = configuration.anywhereAJSON.map { Data($0.utf8) }
         nodeSubscriptionTarget = configuration.target.copiesAggregatedSubscription(mode: configuration.contentMode)
@@ -319,54 +401,64 @@ final class LocalConfigurationServer: @unchecked Sendable {
         }
     }
 
+    /// Listens on the fixed loopback port so clients see the same URL on every
+    /// import. When another process holds that port (another app on the Mac,
+    /// for instance) it falls back to any free port rather than failing: that
+    /// import gets a new URL, which is better than no import.
     func start() async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            do {
-                let parameters = NWParameters.tcp
-                parameters.allowLocalEndpointReuse = true
-                parameters.requiredLocalEndpoint = .hostPort(
-                    host: NWEndpoint.Host("127.0.0.1"),
-                    port: NWEndpoint.Port(rawValue: Self.fixedLoopbackPort)!
-                )
-
-                let listener = try NWListener(using: parameters)
-                self.listener = listener
-                listener.newConnectionHandler = { [weak self] connection in
-                    self?.serve(connection)
-                }
-                listener.stateUpdateHandler = { [weak self] state in
-                    guard let self else { return }
-                    switch state {
-                    case .ready:
-                        guard !self.didResumeStart, listener.port != nil else { return }
-                        self.didResumeStart = true
-                        continuation.resume(returning: self.configurationURL)
-                    case .failed, .cancelled:
-                        guard !self.didResumeStart else { return }
-                        self.didResumeStart = true
-                        continuation.resume(throwing: DirectImportError.localServerFailed)
-                    default:
-                        break
-                    }
-                }
-                listener.start(queue: queue)
-            } catch {
-                continuation.resume(throwing: DirectImportError.localServerFailed)
+        let fixed = NWEndpoint.Port(rawValue: preferredPort) ?? .any
+        // The previous import's sockets can take a moment to release the
+        // port, and only a clash that persists should cost the stable URL.
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+            if let bound = try? await listen(on: fixed) {
+                port = bound
+                return configurationURL
             }
+        }
+        port = try await listen(on: .any)
+        return configurationURL
+    }
+
+    private func listen(on port: NWEndpoint.Port) async throws -> UInt16 {
+        let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port)
+        let listener: NWListener
+        do { listener = try NWListener(using: parameters) } catch { throw DirectImportError.localServerFailed }
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else {
+                connection.cancel()
+                return
+            }
+            self.serve(connection)
+        }
+        do {
+            return try await LocalHTTPListener.start(listener, on: queue, error: DirectImportError.localServerFailed)
+        } catch {
+            if self.listener === listener { self.listener = nil }
+            throw error
         }
     }
 
     func stop() {
         listener?.cancel()
         listener = nil
+        connections.closeAll()
     }
 
     /// Wait for the fixed port to be released before preparing a new export.
+    /// Connections still waiting for their client to close hold the port too.
     func stopAndWait() async {
-        guard let listener else { return }
+        guard let listener else {
+            connections.closeAll()
+            return
+        }
         self.listener = nil
         await withCheckedContinuation { continuation in
-            queue.async {
+            queue.async { [connections] in
+                connections.closeAllOnQueue()
                 if case .cancelled = listener.state {
                     continuation.resume()
                     return
@@ -382,14 +474,14 @@ final class LocalConfigurationServer: @unchecked Sendable {
     }
 
     private func serve(_ connection: NWConnection) {
-        connection.start(queue: queue)
+        guard connections.admit(connection) else { return }
         LocalHTTPRequestReader.read(connection, on: queue) { [weak self] data in
-            guard let self else {
+            guard let self, let data else {
                 connection.cancel()
                 return
             }
 
-            let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let request = String(decoding: data, as: UTF8.self)
             let firstLine = request.components(separatedBy: "\r\n").first ?? ""
             let requestTarget = firstLine.split(separator: " ").dropFirst().first.map(String.init) ?? ""
             let requestPath = requestTarget.split(separator: "?", maxSplits: 1).first.map(String.init) ?? requestTarget
@@ -449,8 +541,6 @@ final class LocalConfigurationServer: @unchecked Sendable {
     }
 
     private func send(_ data: Data, on connection: NWConnection) {
-        connection.send(content: data, completion: .contentProcessed { _ in
-            connection.cancel()
-        })
+        LocalHTTPResponseWriter.send(data, on: connection, queue: queue)
     }
 }

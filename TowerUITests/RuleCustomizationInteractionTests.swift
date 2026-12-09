@@ -781,7 +781,7 @@ final class RuleCustomizationInteractionTests: XCTestCase {
         // Split by kind, like the choices for adding a site.
         let keywords = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "关键词")).firstMatch
         XCTAssertTrue(keywords.waitForExistence(timeout: 5)); keywords.tap()
-        XCTAssertTrue(app.staticTexts["openai"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["bbcfmt"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["go.com"].exists)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "全部")).firstMatch.tap()
         let listSearch = app.searchFields.firstMatch

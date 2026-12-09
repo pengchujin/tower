@@ -393,3 +393,27 @@ final class SnellTests: XCTestCase {
         XCTAssertEqual(parser.parseURI(shared)?.version, 4)
     }
 }
+
+extension SnellTests {
+    /// Block-style `obfs-opts` used to flatten `mode: http` onto the proxy,
+    /// where it read as Snell v6's `mode` and rejected the node outright.
+    func testBlockObfsOptsIsReadAsObfuscation() throws {
+        let yaml = """
+        proxies:
+          - name: Snell
+            type: snell
+            server: 203.0.113.9
+            port: 8388
+            psk: secret
+            version: 4
+            obfs-opts:
+              mode: http
+              host: cover.example.com
+        """
+        let result = SubscriptionParser().parse(data: Data(yaml.utf8))
+        let node = try XCTUnwrap(result.nodes.first)
+        XCTAssertEqual(result.rejectedLineCount, 0)
+        XCTAssertEqual(node.obfs, "http")
+        XCTAssertEqual(node.obfsParam, "cover.example.com")
+    }
+}

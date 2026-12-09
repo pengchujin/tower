@@ -10,9 +10,9 @@ final class RulesPageLoadingInteractionTests: XCTestCase {
         app.launchArguments = ["-hasSeenWelcome", "YES", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["规则"].tap()
-        let count = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "3,529 条")).firstMatch
+        let count = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", "[0-9][0-9,]* 条 · [0-9]+ 个策略组")).firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 20))
-        let groups = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "11 组")).firstMatch
+        let groups = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", "· 11 个策略组")).firstMatch
         let deadline = Date.now.addingTimeInterval(6)
         while Date.now < deadline {
             guard count.exists, groups.exists else {
@@ -35,7 +35,7 @@ final class RulesPageLoadingInteractionTests: XCTestCase {
         app.tabBars.buttons["规则"].tap()
         let card = app.buttons["编辑 ACL4SSR 默认"]
         XCTAssertTrue(card.waitForExistence(timeout: 15))
-        let count = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "3,529 条")).firstMatch
+        let count = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", "[0-9][0-9,]* 条 · [0-9]+ 个策略组")).firstMatch
         XCTAssertTrue(count.exists, "The first visible rules page must already have its real count")
         let placeholder = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "— 条")).firstMatch
         XCTAssertFalse(placeholder.exists, "Do not replace placeholders while the user is viewing statistics")

@@ -420,13 +420,49 @@ final class LANSubscriptionServerTests: XCTestCase {
         }
     }
 
+    /// The LAN sing-box format uses the sing-box target's own table: Snell in,
+    /// SSR out, and nothing the generator cannot write an outbound for.
     func testOfficialSingBoxCapabilitiesExcludeSSRButIncludeSnell() {
-        let supported = LANSubscriptionFormat.singBox.supportedKindsOverride
-
-        XCTAssertNotNil(supported)
-        XCTAssertFalse(supported?.contains(.shadowsocksR) == true)
-        XCTAssertTrue(supported?.contains(.snell) == true)
+        XCTAssertNil(LANSubscriptionFormat.singBox.supportedKindsOverride)
         XCTAssertNil(LANSubscriptionFormat.hiddify.supportedKindsOverride)
+        XCTAssertTrue(ClientTarget.singBox.supports(.snell))
+        XCTAssertFalse(ClientTarget.singBox.supports(.shadowsocksR))
+        XCTAssertFalse(ClientTarget.singBox.supports(.trustTunnel))
+        XCTAssertEqual(ClientTarget.singBox.supports(.masque), ClientTarget.singBoxSupportsMASQUE)
+    }
+
+    /// Audit 三.2: TrustTunnel used to pass the LAN override, land in every
+    /// selector's `outbounds` and leave a dangling tag (sing-box: "outbound
+    /// not found"); MASQUE reached a 1.14 core that rejects the profile.
+    func testLANSingBoxProfileHasNoDanglingTrustTunnelOrMASQUETags() throws {
+        let tt = ProxyNode(kind: .trustTunnel, name: "TT", server: "tt.example.com", port: 443, password: "p",
+                           username: "u", tls: true, sni: "tt.example.com", rawURI: "",
+                           trustTunnel: TrustTunnelOptions(quic: true))
+        let masque = try XCTUnwrap(SubscriptionParser().parseURI(
+            "MQ = masque, mq.example.com, 443, username=test, password=secret, sni=tls.example.com, alpn=h3"))
+        let ss = ProxyNode(kind: .shadowsocks, name: "SS", server: "ss.example.com", port: 8388,
+                           cipher: "aes-128-gcm", password: "test", rawURI: "ss://test")
+        XCTAssertEqual(masque.kind, .masque)
+        let generated = ConfigurationGenerator().generate(
+            nodes: [ss, tt, masque],
+            preset: RulePreset.builtIns[0],
+            target: LANSubscriptionFormat.singBox.generationTarget,
+            supportedKindsOverride: LANSubscriptionFormat.singBox.supportedKindsOverride
+        )
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(generated.content.utf8)) as? [String: Any])
+        let outbounds = object["outbounds"] as? [[String: Any]] ?? []
+        let endpoints = object["endpoints"] as? [[String: Any]] ?? []
+        let tags = Set((outbounds + endpoints).compactMap { $0["tag"] as? String })
+        for outbound in outbounds {
+            for member in outbound["outbounds"] as? [String] ?? [] {
+                XCTAssertTrue(tags.contains(member), "dangling \(member) in \(outbound["tag"] ?? "")")
+            }
+        }
+        let members = Set(outbounds.flatMap { $0["outbounds"] as? [String] ?? [] })
+        XCTAssertFalse(members.contains("TT"))
+        XCTAssertFalse(members.contains("MQ"))
+        XCTAssertFalse((outbounds + endpoints).contains { ($0["type"] as? String)?.contains("masque") == true })
+        XCTAssertTrue(tags.contains("SS"))
     }
 
     func testRouterSupportsHeadWithoutReturningConfigurationBody() {
@@ -579,6 +615,221 @@ final class LANSubscriptionServerTests: XCTestCase {
         await fulfillment(of: [received], timeout: 5)
     }
 
+    // MARK: - Audit 四.3 / 五.1: timeouts, limits and shutdown
+
+    /// The 10-second header timer used to keep running after the head was
+    /// read, so a generation slower than it cut off the response mid-flight.
+    func testHeaderTimeoutDoesNotCutOffASlowConfiguration() async throws {
+        let server = LANSubscriptionServer(token: "slow-token", listenerEnvironment: .loopback, headerTimeout: 0.3) { format in
+            try? await Task.sleep(for: .milliseconds(900))
+            return GeneratedConfiguration(target: format.generationTarget, content: "# slow \(format.rawValue)",
+                                          supportedNodeCount: 1, skippedNodeCount: 0, ruleCount: 0)
+        }
+        let url = try await server.start()
+        defer { server.stop() }
+        var request = URLRequest(url: url)
+        request.setValue("OpenClash/runtime-test", forHTTPHeaderField: "User-Agent")
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "# slow clash")
+    }
+
+    /// A client that never finishes its request head is still closed by the timer.
+    func testIdleConnectionIsClosedAfterTheHeaderTimeout() async throws {
+        let server = LANSubscriptionServer(token: "idle-token", listenerEnvironment: .loopback, headerTimeout: 0.3,
+                                           configurationProvider: configuration)
+        let url = try await server.start()
+        defer { server.stop() }
+        let client = RawHTTPClient(port: UInt16(url.port!))
+        defer { client.cancel() }
+        try await client.send(Data("GET \(url.path) HTTP/1.1\r\n".utf8))
+        try await waitUntil { server.openConnectionCount == 1 }
+        let reply = try await client.readToEnd(timeout: 5)
+        XCTAssertTrue(reply.data.isEmpty)
+        try await waitUntil { server.openConnectionCount == 0 }
+    }
+
+    func testConnectionsBeyondTheLimitAreRefused() async throws {
+        let server = LANSubscriptionServer(token: "limit-token", listenerEnvironment: .loopback, connectionLimit: 1,
+                                           headerTimeout: 30, configurationProvider: configuration)
+        let url = try await server.start()
+        defer { server.stop() }
+        let holder = RawHTTPClient(port: UInt16(url.port!))
+        defer { holder.cancel() }
+        try await holder.send(Data("GET \(url.path) HTTP/1.1\r\n".utf8))
+        try await waitUntil { server.openConnectionCount == 1 }
+
+        let second = RawHTTPClient(port: UInt16(url.port!))
+        defer { second.cancel() }
+        try? await second.send(Data("GET \(url.path)?target=clash HTTP/1.1\r\nHost: x\r\n\r\n".utf8))
+        let refused = try await second.readToEnd(timeout: 5)
+        XCTAssertTrue(refused.data.isEmpty, "the connection over the limit must not be served")
+        XCTAssertEqual(server.openConnectionCount, 1)
+    }
+
+    /// Stopping sharing must not leave a request that is still being served.
+    func testStopClosesConnectionsStillBeingServed() async throws {
+        let server = LANSubscriptionServer(token: "stop-token", listenerEnvironment: .loopback) { format in
+            try? await Task.sleep(for: .seconds(8))
+            return GeneratedConfiguration(target: format.generationTarget, content: "# late",
+                                          supportedNodeCount: 1, skippedNodeCount: 0, ruleCount: 0)
+        }
+        let url = try await server.start()
+        let client = RawHTTPClient(port: UInt16(url.port!))
+        defer { client.cancel() }
+        try await client.send(Data("GET \(url.path)?target=clash HTTP/1.1\r\nHost: x\r\n\r\n".utf8))
+        try await waitUntil { server.openConnectionCount == 1 }
+        let started = Date()
+        server.stop()
+        let reply = try await client.readToEnd(timeout: 5)
+        XCTAssertTrue(reply.data.isEmpty)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+        try await waitUntil { server.openConnectionCount == 0 }
+    }
+
+    // MARK: - Audit 四.2: graceful close
+
+    /// The response ends with a clean close after the whole body, even when
+    /// the client sent bytes the server never reads; closing over unread
+    /// input is what turns a close into a reset.
+    func testLargeResponseArrivesCompleteWithACleanClose() async throws {
+        let body = String(repeating: "DOMAIN-SUFFIX,example.com,Proxy\n", count: 60_000)
+        let server = LANSubscriptionServer(token: "large-token", listenerEnvironment: .loopback) { format in
+            GeneratedConfiguration(target: format.generationTarget, content: body,
+                                   supportedNodeCount: 1, skippedNodeCount: 0, ruleCount: 0)
+        }
+        let url = try await server.start()
+        defer { server.stop() }
+        let client = RawHTTPClient(port: UInt16(url.port!))
+        defer { client.cancel() }
+        var request = Data("GET \(url.path)?target=clash HTTP/1.1\r\nHost: x\r\n\r\n".utf8)
+        request.append(Data(repeating: 0x41, count: 200_000))
+        try await client.send(request)
+        let reply = try await client.readToEnd(timeout: 10)
+        XCTAssertNil(reply.error)
+        XCTAssertTrue(reply.closedCleanly)
+        let text = String(decoding: reply.data, as: UTF8.self)
+        XCTAssertTrue(text.hasPrefix("HTTP/1.1 200 OK"))
+        XCTAssertTrue(text.hasSuffix(body))
+    }
+
+    // MARK: - Audit 四.4: address choice
+
+    func testAddressChoiceIsATotalOrderWithTwoEn0Addresses() {
+        let candidates = [
+            LANIPv4Address.Candidate(name: "en0", address: "192.168.1.20"),
+            LANIPv4Address.Candidate(name: "en0", address: "192.168.1.10"),
+            LANIPv4Address.Candidate(name: "bridge100", address: "172.20.10.1"),
+            LANIPv4Address.Candidate(name: "en5", address: "10.0.0.3")
+        ]
+        for permutation in [candidates, candidates.reversed(), [candidates[2], candidates[0], candidates[3], candidates[1]]] {
+            XCTAssertEqual(LANIPv4Address.preferredAddress(among: permutation, includesBridges: true), "192.168.1.10")
+        }
+    }
+
+    /// The Wi-Fi-pinned iPhone listener is unreachable through Personal
+    /// Hotspot's bridge, so its address must not be handed out there.
+    func testHotspotBridgeIsAdvertisedOnlyWhenTheListenerIsNotPinnedToWiFi() {
+        let hotspot = [LANIPv4Address.Candidate(name: "bridge100", address: "172.20.10.1")]
+        XCTAssertNil(LANIPv4Address.preferredAddress(among: hotspot, includesBridges: false))
+        XCTAssertEqual(LANIPv4Address.preferredAddress(among: hotspot, includesBridges: true), "172.20.10.1")
+        // On a Mac, Ethernet on en5 is the LAN; a VM bridge only comes after it.
+        let mac = hotspot + [LANIPv4Address.Candidate(name: "en5", address: "192.168.50.2")]
+        XCTAssertEqual(LANIPv4Address.preferredAddress(among: mac, includesBridges: true), "192.168.50.2")
+        // Public addresses are never handed out.
+        XCTAssertNil(LANIPv4Address.preferredAddress(
+            among: [LANIPv4Address.Candidate(name: "en0", address: "8.8.8.8")], includesBridges: true))
+    }
+
+    // MARK: - Audit 四 中优先级: User-Agent and target
+
+    func testEmbeddedCoreNamesDoNotHideTheApp() throws {
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "karing/1.2.3 (sing-box 1.11.0)"), .clash)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "SFI/1.11.4 (Build 1; iOS 18.0)"), .singBox)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "SFA/1.11.4 (Android 15)"), .singBox)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "clash-party/1.8.0"), .clash)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "v2rayTun/2.0"), .v2ray)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "V2RayU/4.2"), .v2ray)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "NekoBox/Android/1.3.9"), .v2ray)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "NekoBox/Android/1.3.9 (Prefer ClashMeta Format)"), .clash)
+        XCTAssertEqual(try LANSubscriptionTargetResolver.resolveFormat(
+            explicitTarget: nil, userAgent: "Stash/2.4.0 Clash/1.9.0"), .stash)
+    }
+
+    func testExactMacClientTargetIsCaseInsensitive() {
+        let response = LANSubscriptionHTTPRouter.response(
+            request: "GET /sub/private-token?target=Surge-Mac HTTP/1.1\r\nHost: tower.local\r\n\r\n",
+            token: "private-token",
+            exactClientConfiguration: { target in
+                GeneratedConfiguration(target: target, content: "# exact \(target.rawValue)",
+                                       supportedNodeCount: 1, skippedNodeCount: 0, ruleCount: 0)
+            },
+            formatConfiguration: configuration
+        )
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(String(decoding: response.body, as: UTF8.self), "# exact surge-mac")
+    }
+
+    /// Shadowrocket's LAN body is YAML under a `.yaml` name; the type said text.
+    func testContentTypeFollowsTheServedFileExtension() {
+        let response = LANSubscriptionHTTPRouter.response(
+            request: "GET /sub/private-token?target=shadowrocket HTTP/1.1\r\nHost: tower.local\r\n\r\n",
+            token: "private-token",
+            formatConfiguration: { format in
+                GeneratedConfiguration(target: format.generationTarget, content: "proxies: []",
+                                       supportedNodeCount: 1, skippedNodeCount: 0, ruleCount: 0,
+                                       fileExtensionOverride: "yaml")
+            }
+        )
+        XCTAssertEqual(response.headers["Content-Type"], "application/yaml; charset=utf-8")
+        XCTAssertTrue(response.headers["Content-Disposition"]?.contains(".yaml") == true)
+    }
+
+    // MARK: - Audit 四.6: header injection
+
+    func testProfileNameCannotInjectAResponseHeader() {
+        let response = LANSubscriptionHTTPRouter.response(
+            request: "GET /sub/private-token?target=surge HTTP/1.1\r\nHost: tower.local\r\n\r\n",
+            token: "private-token",
+            formatConfiguration: { format in
+                GeneratedConfiguration(target: format.generationTarget, content: "# x",
+                                       supportedNodeCount: 1, skippedNodeCount: 0, ruleCount: 0,
+                                       profileName: "Evil\r\nSet-Cookie: stolen=1\u{7}")
+            }
+        )
+        let disposition = response.headers["Content-Disposition"] ?? ""
+        XCTAssertFalse(disposition.contains("\r"))
+        XCTAssertFalse(disposition.contains("\n"))
+        let head = String(decoding: response.serialized(), as: UTF8.self).components(separatedBy: "\r\n\r\n")[0]
+        XCTAssertFalse(head.components(separatedBy: "\r\n").contains { $0.hasPrefix("Set-Cookie") })
+        XCTAssertEqual(ExportFilePresentation.profileName("A\nB\tC\u{0}D"), "A B C D")
+        XCTAssertEqual(
+            ExportFilePresentation.contentDisposition(fileName: "a\r\nb.conf"),
+            "attachment; filename=\"a  b.conf\"; filename*=UTF-8''a%0D%0Ab.conf"
+        )
+    }
+
+    private func waitUntil(timeout: TimeInterval = 3, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else {
+                XCTFail("condition not met within \(timeout)s")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
     private func configuration(for format: LANSubscriptionFormat) -> GeneratedConfiguration {
         GeneratedConfiguration(
             target: format.generationTarget,
@@ -588,4 +839,71 @@ final class LANSubscriptionServerTests: XCTestCase {
             ruleCount: 0
         )
     }
+}
+
+/// A bare TCP client: sends exact bytes and reads until the server closes.
+final class RawHTTPClient: @unchecked Sendable {
+    struct Reply {
+        var data = Data()
+        var closedCleanly = false
+        var error: NWError?
+    }
+
+    private let connection: NWConnection
+    private let queue = DispatchQueue(label: "tower.test.raw-http")
+
+    init(port: UInt16) {
+        connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        connection.start(queue: queue)
+    }
+
+    func send(_ data: Data) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            connection.send(content: data, completion: .contentProcessed { error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            })
+        }
+    }
+
+    /// Everything until the peer closes, resets, or `timeout` passes.
+    /// Touched only on `queue`.
+    private final class ReadState: @unchecked Sendable {
+        var reply = Reply()
+        var finished = false
+    }
+
+    func readToEnd(timeout: TimeInterval) async throws -> Reply {
+        let connection = connection
+        let queue = queue
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Reply, Error>) in
+            let state = ReadState()
+            @Sendable func finish() {
+                guard !state.finished else { return }
+                state.finished = true
+                continuation.resume(returning: state.reply)
+            }
+            queue.asyncAfter(deadline: .now() + timeout) {
+                guard !state.finished else { return }
+                state.finished = true
+                continuation.resume(throwing: URLError(.timedOut))
+            }
+            @Sendable func receive() {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isComplete, error in
+                    if let data { state.reply.data.append(data) }
+                    if let error {
+                        state.reply.error = error
+                        finish()
+                    } else if isComplete {
+                        state.reply.closedCleanly = true
+                        finish()
+                    } else {
+                        receive()
+                    }
+                }
+            }
+            receive()
+        }
+    }
+
+    func cancel() { connection.cancel() }
 }

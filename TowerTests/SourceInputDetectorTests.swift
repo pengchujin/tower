@@ -138,3 +138,13 @@ final class SourceInputDetectorTests: XCTestCase {
         XCTAssertEqual(SourceInputDetector().detect("hello tower"), .unknown)
     }
 }
+
+extension SourceInputDetectorTests {
+    func testBasicAuthSubscriptionIsNotAnHTTPProxy() {
+        let detector = SourceInputDetector()
+        XCTAssertEqual(detector.detect("https://alice:secret@sub.example.com/api/v1/client/subscribe?token=abc"), .subscription)
+        XCTAssertEqual(detector.detect("https://alice:secret@sub.example.com:8443/link/abc"), .subscription)
+        XCTAssertEqual(detector.detect("http://alice:secret@203.0.113.9:8080"), .node(.http))
+        XCTAssertEqual(detector.detect("https://alice:secret@proxy.example.com:443/#Office"), .node(.http))
+    }
+}

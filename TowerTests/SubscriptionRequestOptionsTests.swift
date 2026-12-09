@@ -444,3 +444,58 @@ final class SubscriptionRequestOptionsTests: XCTestCase {
         XCTAssertEqual(decoded.requestOptions, source.requestOptions)
     }
 }
+
+private final class OversizedSessionFixture: SubscriptionURLSessionLoading, @unchecked Sendable {
+    let size: Int
+    init(size: Int) { self.size = size }
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        (Data(count: size), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+    }
+    func finishTasksAndInvalidate() {}
+}
+
+extension SubscriptionRequestOptionsTests {
+    private func titleResponse(_ headers: [String: String]) -> HTTPURLResponse {
+        HTTPURLResponse(url: URL(string: "https://example.com/sub")!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
+    }
+
+    func testContentDispositionPrefersRFC6266ExtendedFileName() {
+        let title = SubscriptionService.providerTitle(from: titleResponse([
+            "Content-Disposition": "attachment; filename=\"fallback.yaml\"; filename*=UTF-8''%E4%BA%91%E5%B8%86.yaml"
+        ]))
+        XCTAssertEqual(title, "云帆")
+        XCTAssertEqual(
+            SubscriptionService.providerTitle(from: titleResponse(["Content-Disposition": "attachment; filename=\"Plain.yaml\""])),
+            "Plain"
+        )
+    }
+
+    func testProfileTitleAcceptsUnpaddedURLSafeBase64() {
+        // base64("云帆🚀") = 5LqR5biG8J+agA==
+        XCTAssertEqual(SubscriptionService.providerTitle(from: titleResponse(["Profile-Title": "base64:5LqR5biG8J-agA"])), "云帆🚀")
+        XCTAssertEqual(SubscriptionService.providerTitle(from: titleResponse(["Profile-Title": "base64:5LqR5biG8J+agA=="])), "云帆🚀")
+    }
+
+    func testOversizedSubscriptionBodyIsRejected() async {
+        let limit = SubscriptionHTTPClient.maximumResponseBytes
+        let client = SubscriptionHTTPClient(
+            sharedSession: OversizedSessionFixture(size: limit + 1),
+            isolatedSessionFactory: { OversizedSessionFixture(size: limit + 1) },
+            applyDNSOverHTTPS: { _ in },
+            resetDNS: {}
+        )
+        do {
+            _ = try await client.data(for: URLRequest(url: URL(string: "https://example.com/sub")!), dnsOverHTTPSURL: nil)
+            XCTFail("超出上限的响应体必须拒绝")
+        } catch {}
+
+        let fitting = SubscriptionHTTPClient(
+            sharedSession: OversizedSessionFixture(size: 1024),
+            isolatedSessionFactory: { OversizedSessionFixture(size: 1024) },
+            applyDNSOverHTTPS: { _ in },
+            resetDNS: {}
+        )
+        let result = try? await fitting.data(for: URLRequest(url: URL(string: "https://example.com/sub")!), dnsOverHTTPSURL: nil)
+        XCTAssertEqual(result?.0.count, 1024)
+    }
+}

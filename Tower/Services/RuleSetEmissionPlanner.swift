@@ -117,10 +117,13 @@ struct RuleSetEmissionPlanner {
     /// `isExpressible` tells which local rules the target can write at all.
     /// A rule it drops does not count as a local rule that a remote list in
     /// Loon or Quantumult X would have to stay in front of.
+    /// `allowsInlineSets` is false for Surfboard, which reads the Surge
+    /// profile but documents RULE-SET only with a remote URL.
     func plan(
         for scheme: RuleScheme,
         target: ClientTarget,
         preferRuleSets: Bool,
+        allowsInlineSets: Bool = true,
         isExpressible: (String) -> Bool = { _ in true }
     ) -> Plan {
         var entries: [Entry] = []
@@ -151,13 +154,14 @@ struct RuleSetEmissionPlanner {
         }
 
         for ruleset in scheme.rulesets {
-            let setKey = preferRuleSets ? inlineSetKey(ruleset, target: target) : nil
+            let setKey = preferRuleSets && allowsInlineSets ? inlineSetKey(ruleset, target: target) : nil
             if pendingSet?.key != setKey { flushPendingSet() }
             if let setKey, case .inline(let line) = ruleset.resource {
                 if pendingSet == nil {
+                    // Every client gets IP rules with no-resolve, one by one
+                    // or as a set (CLAUDE.md #25).
                     let isIP = Self.inlineSetIPTypes.contains(Self.ruleType(in: line))
-                    let wroteNoResolve = line.lowercased().hasSuffix(",no-resolve")
-                    pendingSet = (setKey, [], isIP && ([.surge, .surgeMac].contains(target) || wroteNoResolve))
+                    pendingSet = (setKey, [], isIP)
                 }
                 pendingSet?.rules.append(InlineRule(policyName: ruleset.groupName, line: line))
                 continue
@@ -333,12 +337,10 @@ struct RuleSetEmissionPlanner {
               case .inline(let line) = ruleset.resource,
               ruleset.options == nil, ruleset.provider == nil,
               Self.isPlainSetRule(line) else { return nil }
-        // Domain and IP rules never share a set, and in mihomo and Stash IP
-        // rules with and without no-resolve do not either.
+        // Domain and IP rules never share a set. Every IP set is written
+        // with no-resolve, so whether a source line had it does not split one.
         let isIP = Self.inlineSetIPTypes.contains(Self.ruleType(in: line))
-        let wroteNoResolve = line.lowercased().hasSuffix(",no-resolve") && ![.surge, .surgeMac].contains(target)
-        let kind = isIP ? (wroteNoResolve ? "ip-no-resolve" : "ip") : "domain"
-        return [name, ruleset.groupName, kind].joined(separator: "\u{1F}")
+        return [name, ruleset.groupName, isIP ? "ip" : "domain"].joined(separator: "\u{1F}")
     }
 
     /// `TYPE,value`, or an IP rule with `no-resolve`. The value is kept to

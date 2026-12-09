@@ -124,11 +124,14 @@ enum RoutingRuleCapabilities {
 
     static func allowedOptions(for target: ClientTarget) -> Set<String> {
         if surgeTargets.contains(target) { return surgeOptions }
+        // Only mihomo reads `src` on an IP rule. A remote list referenced
+        // with it anywhere else would match destinations instead, so the
+        // planner inlines it and the per-rule conversion decides.
+        if mihomoTargets.contains(target) { return ["no-resolve", "src"] }
         switch target {
         case .clash: return ["no-resolve", "no-track"]
         case .shadowrocket: return ["no-resolve", "extended-matching", "pre-matching"]
-        case .loon: return ["no-resolve"]
-        default: return ["no-resolve", "src"]
+        default: return ["no-resolve"]
         }
     }
 
@@ -157,13 +160,46 @@ enum RoutingRuleCapabilities {
         return collect(condition)
     }
 
-    static func render(_ body: String, policy: String, target: ClientTarget) -> String? {
+    /// Rule types getsurfboard/manual documents under profile-format/rule
+    /// (checked 2026-12-08). Surfboard reads Tower's Surge profile but has
+    /// no IP-ASN, URL-REGEX, DEVICE-NAME, MAC-ADDRESS, HOSTNAME-TYPE or
+    /// CELLULAR-* rule, and its RULE-SET only takes a remote URL.
+    static let surfboard: Set<String> = [
+        "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "IP-CIDR", "IP-CIDR6", "GEOIP",
+        "DEST-PORT", "SRC-IP", "SRC-PORT", "IN-PORT", "PROTOCOL", "PROCESS-NAME", "SUBNET", "USER-AGENT",
+        "RULE-SET", "DOMAIN-SET", "AND", "OR", "NOT"
+    ]
+    static let surfboardProtocols: Set<String> = ["HTTP", "HTTPS", "TCP", "UDP", "QUIC"]
+    static let surfboardSubnetKinds: Set<String> = ["SSID", "BSSID", "ROUTER", "TYPE", "MCCMNC"]
+
+    /// Whether a condition already converted for Surge stays within what
+    /// Surfboard documents, children included.
+    static func surfboardAccepts(_ condition: RoutingRuleSyntax.Condition) -> Bool {
+        guard surfboard.contains(condition.type) else { return false }
+        if let children = condition.children { return children.allSatisfy(surfboardAccepts) }
+        let value = RoutingRuleSyntax.unquote(condition.value)
+        switch condition.type {
+        case "PROTOCOL": return surfboardProtocols.contains(value.uppercased())
+        case "SUBNET":
+            let kind = value.split(separator: ":", maxSplits: 1).first.map { String($0).uppercased() } ?? ""
+            return value.contains(":") && surfboardSubnetKinds.contains(kind)
+        case "RULE-SET", "DOMAIN-SET":
+            return URL(string: value).map { ["https", "http"].contains($0.scheme ?? "") } ?? false
+        default: return true
+        }
+    }
+
+    /// IP rules a client resolves a hostname for unless told not to.
+    /// CLAUDE.md #25: Tower adds `no-resolve` to them on every client; the
+    /// one exception (mihomo's terminal GEOIP) is undone by the generator.
+    static let autoNoResolveTypes: Set<String> = ["GEOIP", "IP-CIDR", "IP-CIDR6", "IP-ASN"]
+
+    static func render(_ body: String, policy: String, target: ClientTarget, surfboard: Bool = false) -> String? {
         guard let parsed = RoutingRuleSyntax.condition(body),
               let condition = convert(parsed, target: target) else { return nil }
+        if surfboard, surgeTargets.contains(target), !surfboardAccepts(condition) { return nil }
         var options = condition.options
-        // Preserve Tower's existing no-resolve protection on ordinary IP rules.
-        if !options.contains("no-resolve"), !options.contains("src"),
-           condition.type == "GEOIP" || (surgeTargets.contains(target) && ["IP-CIDR", "IP-CIDR6", "IP-ASN"].contains(condition.type)) {
+        if !options.contains("no-resolve"), !options.contains("src"), autoNoResolveTypes.contains(condition.type) {
             options.append("no-resolve")
         }
         var matcher = condition

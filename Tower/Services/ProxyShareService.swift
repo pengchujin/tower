@@ -62,7 +62,10 @@ struct ProxyNodeShareLinkGenerator {
         let original = source.rawURI.trimmingCharacters(in: .whitespacesAndNewlines)
         // Anywhere showed an IP-fronted node as insecure until the Host was
         // written as SNI; clients reading these links differ on the fallback.
-        let node = source.withTransportHostAsSNI
+        var node = source.withTransportHostAsSNI
+        // Clash YAML may spell the network `WS` or `gRPC`; every comparison
+        // below and every reader of the link expects lower case.
+        node.transport = node.transport?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         return switch node.kind {
         case .shadowsocks: shadowsocksLink(for: node) ?? original
@@ -254,11 +257,13 @@ struct ProxyNodeShareLinkGenerator {
             if let fingerprint = node.fingerprint, !fingerprint.isEmpty {
                 queryItems.append(URLQueryItem(name: "fp", value: fingerprint))
             }
-            if let flow = node.flow, !flow.isEmpty {
-                queryItems.append(URLQueryItem(name: "flow", value: flow))
-            }
         } else if node.tls && ![.trojan, .hysteria, .hysteria2, .tuic, .anytls, .http].contains(node.kind) {
             queryItems.append(URLQueryItem(name: "security", value: "tls"))
+        }
+        // XTLS Vision also runs over plain TLS; dropping `flow` there turns
+        // the link into a VLESS client the server refuses.
+        if node.kind == .vless, let flow = node.flow, !flow.isEmpty {
+            queryItems.append(URLQueryItem(name: "flow", value: flow))
         }
         // URI producers (including Sub-Store) use `fp` for ordinary
         // VLESS/Trojan/AnyTLS uTLS fingerprints too, not only REALITY.

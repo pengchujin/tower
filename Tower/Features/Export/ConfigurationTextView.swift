@@ -240,12 +240,16 @@ enum ConfigurationSyntaxHighlighter {
             ]
         )
         var cachedAttributes: [Style: [NSAttributedString.Key: Any]] = [:]
+        // A generated profile carries tens of thousands of spans. Batching the
+        // writes defers attribute fix-up to one pass instead of one per span.
+        attributed.beginEditing()
         for span in spans where NSMaxRange(span.range) <= attributed.length {
             let resolved = cachedAttributes[span.style]
                 ?? attributes(for: span.style, baseFont: baseFont)
             cachedAttributes[span.style] = resolved
             attributed.addAttributes(resolved, range: span.range)
         }
+        attributed.endEditing()
         return attributed
     }
 
@@ -531,10 +535,14 @@ enum ConfigurationTextViewFactory {
         return textView
     }
 
+    /// - Parameter exposesAccessibilityValue: Pass false when the text view is
+    ///   hidden from accessibility and a container reads the text instead;
+    ///   the plain copy would then be one more full-size string nobody reads.
     static func render(
         _ text: String,
         spans: [ConfigurationSyntaxHighlighter.Span]? = nil,
-        in textView: UITextView
+        in textView: UITextView,
+        exposesAccessibilityValue: Bool = true
     ) {
         let font = baseFont()
         textView.font = font
@@ -546,7 +554,9 @@ enum ConfigurationTextViewFactory {
         // Syntax colours are visual only. Exposing every coloured run forces
         // accessibility to resolve thousands of dynamic colours per snapshot.
         // Keep the complete readable configuration without those attributes.
-        textView.accessibilityAttributedValue = NSAttributedString(string: text)
+        textView.accessibilityAttributedValue = exposesAccessibilityValue
+            ? NSAttributedString(string: text)
+            : nil
     }
 
     private static func baseFont() -> UIFont {
@@ -582,7 +592,14 @@ final class AccessibleConfigurationPreview: UIView {
     }
 
     func render(_ text: String, spans: [ConfigurationSyntaxHighlighter.Span]?) {
-        ConfigurationTextViewFactory.render(text, spans: spans, in: textView)
+        // VoiceOver reads this container's label; the inner text view is
+        // hidden from accessibility, so it keeps no second plain-text copy.
+        ConfigurationTextViewFactory.render(
+            text,
+            spans: spans,
+            in: textView,
+            exposesAccessibilityValue: false
+        )
         accessibilityLabel = text
     }
 
@@ -653,6 +670,53 @@ struct ConfigurationTextView: UIViewRepresentable {
     }
 }
 
+/// Line arithmetic for the configuration editor, done over the string's UTF-8
+/// storage without allocating per line. Both run on every keystroke, so they
+/// must not split the document into an array of lines.
+enum ConfigurationTextMetrics {
+    /// UTF-16 offsets at which each line starts, split on LF only — the
+    /// offsets index straight into `UITextView`'s NSString storage.
+    static func lineStarts(in text: String) -> [Int] {
+        var starts = [0]
+        var copy = text
+        copy.withUTF8 { bytes in
+            var offset = 0
+            for byte in bytes {
+                switch byte {
+                case 0x0A:
+                    offset += 1
+                    starts.append(offset)
+                case 0x80 ..< 0xC0:
+                    // Continuation byte: already counted with its lead byte.
+                    break
+                case 0xF0...:
+                    // Four-byte sequences are surrogate pairs in UTF-16.
+                    offset += 2
+                default:
+                    offset += 1
+                }
+            }
+        }
+        return starts
+    }
+
+    /// Same count as `text.components(separatedBy: .newlines).count`, which
+    /// splits on every UTF-16 unit in `CharacterSet.newlines` (so CRLF
+    /// counts twice), without materialising the components.
+    static func newlineSeparatedComponentCount(in text: String) -> Int {
+        var count = 1
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x0A ... 0x0D, 0x85, 0x2028, 0x2029:
+                count += 1
+            default:
+                break
+            }
+        }
+        return count
+    }
+}
+
 /// A fixed gutter that keeps logical line numbers visible while the code moves
 /// horizontally, matching the spatial model used by GitHub's source viewer.
 /// The editor deliberately does not wrap long configuration directives: one
@@ -675,42 +739,67 @@ final class ConfigurationLineNumberView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Rebuilds the line table. Call only when the text itself changed.
     func refresh(text: String, selectedLocation: Int) {
-        let source = text as NSString
-        var starts = [0]
-        if source.length > 0 {
-            for index in 0 ..< source.length where source.character(at: index) == 10 {
-                starts.append(index + 1)
-            }
-        }
-        lineStarts = starts
+        lineStarts = ConfigurationTextMetrics.lineStarts(in: text)
         selectedLineIndex = lineIndex(containing: selectedLocation)
         setNeedsDisplay()
     }
+
+    /// Moves the highlighted line number using the cached line table. A
+    /// caret move or selection change must not rescan the whole document.
+    func updateSelection(selectedLocation: Int) {
+        let index = lineIndex(containing: selectedLocation)
+        guard index != selectedLineIndex else { return }
+        selectedLineIndex = index
+        setNeedsDisplay()
+    }
+
+    var selectedLineNumber: Int { selectedLineIndex + 1 }
 
     override func tintColorDidChange() {
         super.tintColorDidChange()
         setNeedsDisplay()
     }
 
+    struct VisibleLineNumber: Equatable {
+        let number: Int
+        let isSelected: Bool
+        /// Top of the line fragment in this gutter's coordinates.
+        let y: CGFloat
+    }
+
     override func draw(_ rect: CGRect) {
-        guard let textView else { return }
+        for line in visibleLineNumbers() {
+            drawLineNumber(line.number, selected: line.isSelected, y: line.y)
+        }
+    }
+
+    /// The numbers the gutter shows for the text view's current scroll
+    /// position, one per visible line fragment.
+    func visibleLineNumbers() -> [VisibleLineNumber] {
+        guard let textView else { return [] }
         let layoutManager = textView.layoutManager
         let textContainer = textView.textContainer
-        layoutManager.ensureLayout(for: textContainer)
+        var result: [VisibleLineNumber] = []
 
         let visibleRect = CGRect(origin: textView.contentOffset, size: textView.bounds.size)
             .offsetBy(
                 dx: -textView.textContainerInset.left,
                 dy: -textView.textContainerInset.top
             )
+        // Lay out only what is on screen. Laying out the whole container on
+        // every scroll frame defeated non-contiguous layout for large
+        // profiles. The numbers come from character indices and the y
+        // positions from the same fragments the text view draws, so they
+        // stay aligned with the code.
+        layoutManager.ensureLayout(forBoundingRect: visibleRect, in: textContainer)
         let glyphRange = layoutManager.glyphRange(
             forBoundingRect: visibleRect,
             in: textContainer
         )
-        guard glyphRange.location != NSNotFound else { return }
+        guard glyphRange.location != NSNotFound else { return [] }
 
-        var drewLine = false
         layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) {
             [weak self] lineRect, _, _, fragmentGlyphRange, _ in
             guard let self else { return }
@@ -721,13 +810,17 @@ final class ConfigurationLineNumberView: UIView {
             let y = lineRect.minY
                 + textView.textContainerInset.top
                 - textView.contentOffset.y
-            drawLineNumber(lineIndex + 1, selected: lineIndex == selectedLineIndex, y: y)
-            drewLine = true
+            result.append(VisibleLineNumber(
+                number: lineIndex + 1,
+                isSelected: lineIndex == selectedLineIndex,
+                y: y
+            ))
         }
 
-        if !drewLine, lineStarts.count == 1 {
-            drawLineNumber(1, selected: true, y: textView.textContainerInset.top)
+        if result.isEmpty, lineStarts.count == 1 {
+            result.append(VisibleLineNumber(number: 1, isSelected: true, y: textView.textContainerInset.top))
         }
+        return result
     }
 
     private func drawLineNumber(_ number: Int, selected: Bool, y: CGFloat) {
@@ -928,8 +1021,9 @@ struct ConfigurationEditorTextView: UIViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            editor?.lineNumberView.refresh(
-                text: textView.text ?? "",
+            // Every text change rebuilds the line table (textViewDidChange
+            // and render), so a selection change only moves the highlight.
+            editor?.lineNumberView.updateSelection(
                 selectedLocation: textView.selectedRange.location
             )
         }

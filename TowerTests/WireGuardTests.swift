@@ -131,20 +131,30 @@ final class WireGuardTests: XCTestCase {
         XCTAssertTrue(clash.contains("    reserved: [1, 2, 3]"), clash)
 
         let loon = generator.generate(nodes: [node], preset: preset, target: .loon).content
-        XCTAssertTrue(loon.contains("= wireguard,interface-ip=10.0.0.2/32"), loon)
+        // Loon, Surge, Egern and Clash document a bare interface address.
+        XCTAssertTrue(loon.contains("= wireguard,interface-ip=10.0.0.2,"), loon)
+        XCTAssertFalse(loon.contains("10.0.0.2/32"), loon)
         XCTAssertTrue(loon.contains("peers=[{public-key=\"cHVibGljLWtleQ==\""), loon)
+        XCTAssertTrue(surge.contains("self-ip = 10.0.0.2\n"), surge)
+        XCTAssertTrue(clash.contains("    ip: \"10.0.0.2\""), clash)
 
+        // Hiddify's current core rejects the legacy outbound; endpoints work
+        // on every hiddify-core since 4.0.
         let hiddify = generator.generate(nodes: [node], preset: preset, target: .hiddify).content
         let document = try XCTUnwrap(
             try JSONSerialization.jsonObject(with: Data(hiddify.utf8)) as? [String: Any]
         )
         let outbounds = try XCTUnwrap(document["outbounds"] as? [[String: Any]])
-        let wireguard = try XCTUnwrap(outbounds.first { $0["type"] as? String == "wireguard" })
-        XCTAssertEqual(wireguard["peer_public_key"] as? String, "cHVibGljLWtleQ==")
+        XCTAssertFalse(outbounds.contains { $0["type"] as? String == "wireguard" })
+        let wireguard = try XCTUnwrap((document["endpoints"] as? [[String: Any]])?.first)
+        XCTAssertEqual(wireguard["type"] as? String, "wireguard")
+        XCTAssertEqual((wireguard["address"] as? [String])?.first, "10.0.0.2/32")
+        let peer = try XCTUnwrap((wireguard["peers"] as? [[String: Any]])?.first)
+        XCTAssertEqual(peer["public_key"] as? String, "cHVibGljLWtleQ==")
 
         let egern = generator.generate(nodes: [node], preset: preset, target: .egern).content
         XCTAssertTrue(egern.contains("  - wireguard:"), egern)
-        XCTAssertTrue(egern.contains("      local_ipv4: \"10.0.0.2/32\""), egern)
+        XCTAssertTrue(egern.contains("      local_ipv4: \"10.0.0.2\"\n"), egern)
     }
 
     func testCanonicalShareLinkRoundTripsWireGuard() throws {

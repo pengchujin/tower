@@ -108,9 +108,12 @@ struct ExportView: View {
                                 .buttonStyle(.plain)
                                 Divider()
                             }
-                            if ProtocolFilterPolicy.isVisible(compatibleKindCount: model.filterableKinds(for: model.selectedTarget).count) {
+                            // One scan of the enabled nodes per body pass; the
+                            // visibility check, summary and count share it.
+                            let protocolKinds = model.filterableKinds(for: model.selectedTarget)
+                            if ProtocolFilterPolicy.isVisible(compatibleKindCount: protocolKinds.count) {
                                 Button { isProtocolFilterPresented = true } label: {
-                                    ExportOptionRow(title: "协议筛选", value: protocolSelectionSummary, compactValue: protocolSelectionCount, symbol: "line.3.horizontal.decrease")
+                                    ExportOptionRow(title: "协议筛选", value: protocolSelectionSummary(protocolKinds), compactValue: protocolSelectionCount(protocolKinds), symbol: "line.3.horizontal.decrease")
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("open-protocol-filter")
@@ -306,8 +309,7 @@ struct ExportView: View {
         }
     }
 
-    private var protocolSelectionSummary: String {
-        let kinds = model.filterableKinds(for: model.selectedTarget)
+    private func protocolSelectionSummary(_ kinds: [(kind: ProxyKind, count: Int)]) -> String {
         let selected = kinds.filter { !model.isExcluded($0.kind, for: model.selectedTarget) }
         if selected.isEmpty { return String(localized: "未选择协议") }
         if selected.count == kinds.count { return String(localized: "全部协议") }
@@ -316,8 +318,7 @@ struct ExportView: View {
 
     /// When the chosen protocols do not fit beside the title, the row shows
     /// how many are chosen; the full list is one tap away in the filter.
-    private var protocolSelectionCount: String? {
-        let kinds = model.filterableKinds(for: model.selectedTarget)
+    private func protocolSelectionCount(_ kinds: [(kind: ProxyKind, count: Int)]) -> String? {
         let selected = kinds.filter { !model.isExcluded($0.kind, for: model.selectedTarget) }
         guard !selected.isEmpty, selected.count < kinds.count else { return nil }
         return String(localized: "已选 \(selected.count)/\(kinds.count) 种")
@@ -1398,6 +1399,16 @@ private struct ConversionSummary: View {
 
 }
 
+enum ExportResultDetailsLayout {
+    /// Short lists keep the eager stack they always had; past this many rows
+    /// the details switch to a lazy stack with the same spacing.
+    static let lazyStackThreshold = 40
+
+    static func usesLazyStack(itemCount: Int) -> Bool {
+        itemCount > lazyStackThreshold
+    }
+}
+
 private struct ExportResultDetails: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Detail?
@@ -1416,33 +1427,13 @@ private struct ExportResultDetails: View {
                 }
             }
             if let selection {
-                VStack(alignment: .leading, spacing: 0) {
-                    if selection == .skipped {
-                        ForEach(Array(configuration.skippedNodes.enumerated()), id: \.offset) { index, node in
-                            if index > 0 { Divider() }
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(verbatim: node.name).font(.subheadline.weight(.semibold))
-                                Text(verbatim: node.kind.title).font(.caption).foregroundStyle(.secondary)
-                                Text(verbatim: node.reason).font(.subheadline)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 12)
-                        }
+                Group {
+                    // Hundreds of skipped nodes or notes are possible; build
+                    // only the rows on screen once the list gets long.
+                    if ExportResultDetailsLayout.usesLazyStack(itemCount: itemCount(of: selection)) {
+                        LazyVStack(alignment: .leading, spacing: 0) { rows(for: selection) }
                     } else {
-                        ForEach(Array(configuration.diagnostics.enumerated()), id: \.offset) { index, diagnostic in
-                            if index > 0 { Divider() }
-                            HStack(alignment: .top, spacing: 10) {
-                                Text(index + 1, format: .number)
-                                    .font(.caption.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .frame(minWidth: 20, alignment: .leading)
-                                    .padding(.top, 3)
-                                Text(verbatim: diagnostic)
-                                    .font(.subheadline)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .padding(.vertical, 12)
-                        }
+                        VStack(alignment: .leading, spacing: 0) { rows(for: selection) }
                     }
                 }
                 .lineSpacing(4)
@@ -1453,6 +1444,47 @@ private struct ExportResultDetails: View {
                 .padding(.horizontal, 12)
                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
                 .transition(.opacity)
+            }
+        }
+    }
+
+    private func itemCount(of detail: Detail) -> Int {
+        detail == .skipped ? configuration.skippedNodes.count : configuration.diagnostics.count
+    }
+
+    /// Rows are keyed by their position in the generated result. The lists
+    /// are immutable for one configuration and the whole details view is
+    /// re-identified per target, so a position never names a different entry
+    /// while the view is alive — and iterating `indices` copies nothing,
+    /// unlike materialising `Array(enumerated())` on every body pass.
+    @ViewBuilder
+    private func rows(for detail: Detail) -> some View {
+        if detail == .skipped {
+            ForEach(configuration.skippedNodes.indices, id: \.self) { index in
+                let node = configuration.skippedNodes[index]
+                if index > 0 { Divider() }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: node.name).font(.subheadline.weight(.semibold))
+                    Text(verbatim: node.kind.title).font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: node.reason).font(.subheadline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+            }
+        } else {
+            ForEach(configuration.diagnostics.indices, id: \.self) { index in
+                if index > 0 { Divider() }
+                HStack(alignment: .top, spacing: 10) {
+                    Text(index + 1, format: .number)
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 20, alignment: .leading)
+                        .padding(.top, 3)
+                    Text(verbatim: configuration.diagnostics[index])
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 12)
             }
         }
     }

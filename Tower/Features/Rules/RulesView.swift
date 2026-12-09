@@ -1700,7 +1700,8 @@ private struct RuleSchemeConfigurationEditor: View {
     }
 
     private var lineCount: Int {
-        max(1, text.components(separatedBy: .newlines).count)
+        // Evaluated on every keystroke; count without splitting the text.
+        max(1, ConfigurationTextMetrics.newlineSeparatedComponentCount(in: text))
     }
 
     var body: some View {

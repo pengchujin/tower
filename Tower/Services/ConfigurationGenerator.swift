@@ -174,9 +174,13 @@ struct ConfigurationGenerator {
         // Surge-only rejects become the target's nearest reject instead of
         // blocking the whole export; the request is refused either way.
         var substitutedPolicies: [String: String] = [:]
+        let surfboard = surgeDialect == .surfboard && RoutingRuleCapabilities.surgeTargets.contains(target)
         func substituted(_ name: String) -> String {
-            guard RoutingBuiltinPolicies.names.contains(name),
-                  let replacement = RoutingBuiltinPolicies.substitute(for: name, target: target) else { return name }
+            guard RoutingBuiltinPolicies.names.contains(name) else { return name }
+            let replacement = surfboard
+                ? Self.surfboardRejectSubstitute(for: name)
+                : RoutingBuiltinPolicies.substitute(for: name, target: target)
+            guard let replacement else { return name }
             substitutedPolicies[name] = replacement
             return replacement
         }
@@ -198,7 +202,9 @@ struct ConfigurationGenerator {
                             isCustomNodeFilter: group.isCustomNodeFilter)
         }
         scheme.groups = scheme.groups.map { group in
-            let downgrade = group.kind == .smart && ![ClientTarget.surge, .surgeMac, .egern].contains(target)
+            // Surfboard documents select, url-test, fallback, load-balance
+            // and subnet groups, not Surge's smart.
+            let downgrade = group.kind == .smart && (![ClientTarget.surge, .surgeMac, .egern].contains(target) || surfboard)
             var parameters = group.parameters
             // Source exclusions still constrain local materialization when the
             // destination cannot emit these native options. Keep their internal
@@ -234,7 +240,8 @@ struct ConfigurationGenerator {
         }
         // After adaptation, before anything reads group names: where the
         // client draws the icon, the name loses the emoji it stands for.
-        scheme = scheme.withPolicyGroupIcons(for: target)
+        // Surfboard documents no group icon field, so it keeps the emoji.
+        if !surfboard { scheme = scheme.withPolicyGroupIcons(for: target) }
         let supported = uniquedNames(
             nodes.filter {
                 writes(
@@ -322,7 +329,8 @@ struct ConfigurationGenerator {
             for: scheme,
             target: target,
             preferRuleSets: preferRuleSets,
-            isExpressible: { mappedRule($0, policyName: "DIRECT", target: target) != nil }
+            allowsInlineSets: !surfboard,
+            isExpressible: { mappedRule($0, policyName: "DIRECT", target: target, surgeDialect: surgeDialect) != nil }
         )
         var droppedOptionNames: Set<String> = []
         if !rulePlan.finalOptions.isEmpty,
@@ -357,7 +365,7 @@ struct ConfigurationGenerator {
             let supportedRule: Bool
             if target.usesSingBoxFormat { supportedRule = RoutingRuleCapabilities.singBoxCondition(rule.line) != nil }
             else if target == .egern { supportedRule = egernRule(rule.line, policy: rule.policyName) != nil }
-            else { supportedRule = mappedRule(rule.line, policyName: rule.policyName, target: target) != nil }
+            else { supportedRule = mappedRule(rule.line, policyName: rule.policyName, target: target, surgeDialect: surgeDialect) != nil }
             if !supportedRule {
                 unsupportedRuleCount += 1
                 if rule.policyName.uppercased().hasPrefix("REJECT") { skippedRejectCount += 1 }
@@ -378,7 +386,8 @@ struct ConfigurationGenerator {
         if skippedRejectCount > 0 {
             diagnostics.insert(String(localized: "\(skippedRejectCount) 条拦截规则无法在 \(target.name) 中表达，已跳过：这些请求不会被拦截。"), at: 0)
         }
-        for policy in Set(scheme.rulesets.map(\.groupName) + references) where RoutingBuiltinPolicies.names.contains(policy) && !RoutingBuiltinPolicies.supports(policy, target: target) {
+        for policy in Set(scheme.rulesets.map(\.groupName) + references) where RoutingBuiltinPolicies.names.contains(policy)
+            && !(surfboard ? Self.surfboardBuiltinPolicies.contains(policy.uppercased()) : RoutingBuiltinPolicies.supports(policy, target: target)) {
             capabilityBlocked = true
             diagnostics.append(String(localized: "当前客户端不支持内置策略：\(policy)。"))
         }
@@ -507,9 +516,9 @@ struct ConfigurationGenerator {
         case .quanx: return kind == "round-robin" ? "round-robin" : kind == "hash" ? "dest-hash" : nil
         case .loon: return kind == "random" ? "Random" : kind == "hash" ? "PCC" : kind == "round-robin" ? "Round-Robin" : nil
         case .egern: return kind == "hash" ? "hash" : kind == "round-robin" ? "round_robin" : nil
-        case .clash, .clashMi:
+        case .clash, .clashMi, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty:
             return kind == "hash" ? "consistent-hashing" : ["round-robin", "sticky-sessions"].contains(kind) ? kind : nil
-        case .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .pharos: return kind == "hash" ? "consistent-hashing" : kind == "round-robin" ? kind : nil
+        case .pharos: return kind == "hash" ? "consistent-hashing" : kind == "round-robin" ? kind : nil
         default: return nil
         }
     }
@@ -564,9 +573,14 @@ struct ConfigurationGenerator {
         case ("surge", .surge), ("surge", .surgeMac): return ["timeout", "evaluate-before-use", "no-alert"]
         case ("surge", .loon): return ["max-timeout"]
         case ("quanx", .quanx): return ["alive-checking"]
-        case ("clash", .clash), ("clash", .clashMi):
+        // mihomo's proxy-group docs list all six; the mihomo GUIs run that core.
+        case ("clash", .clash), ("clash", .clashMi), ("clash", .clashVerge), ("clash", .clashMac),
+             ("clash", .flClash), ("clash", .mihomoParty):
             return ["lazy", "timeout", "max-failed-times", "exclude-filter", "exclude-type", "disable-udp"]
-        case ("clash", .clashApple), ("clash", .clashVerge), ("clash", .clashMac), ("clash", .flClash), ("clash", .mihomoParty), ("clash", .pharos): return ["lazy", "timeout"]
+        // The Clash app's own clash.md lists exclude-filter and disable-udp but
+        // not max-failed-times or exclude-type.
+        case ("clash", .clashApple): return ["lazy", "timeout", "exclude-filter", "disable-udp"]
+        case ("clash", .pharos): return ["lazy", "timeout"]
         case ("egern", .egern): return ["timeout", "flatten", "block_quic"]
         case ("sing-box", .singBox), ("sing-box", .hiddify):
             return ["idle_timeout", "interrupt_exist_connections"]
@@ -821,9 +835,11 @@ struct ConfigurationGenerator {
             if structuredNodes {
                 // Hiddify builds its own routing and selectors from outbounds.
                 // Its §hide§ convention keeps the TLS transport out of choices.
-                let payload: [String: Any] = ["outbounds": singBoxNodeOutbounds(
-                    supported, reservedTags: [], hideHelpers: true
+                var payload: [String: Any] = ["outbounds": singBoxNodeOutbounds(
+                    supported.filter { $0.kind != .wireguard }, reservedTags: [], hideHelpers: true
                 )]
+                let endpoints = supported.compactMap { singBoxWireGuardEndpoint($0) }
+                if !endpoints.isEmpty { payload["endpoints"] = endpoints }
                 if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
                    let json = String(data: data, encoding: .utf8) {
                     content = json
@@ -1043,6 +1059,14 @@ struct ConfigurationGenerator {
         // clients either lack the field or ignore it and send plain VLESS.
         if node.kind == .vless, node.vlessEncryption != nil,
            ![.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) { return false }
+        // manual.nssurge.com/policies/snell.html: obfs is `http` or `tls` up
+        // to v3, `http` only on v4 and v5, and not supported on v6, whose
+        // shaping comes from the PSK. Any other pairing cannot connect.
+        if node.kind == .snell, [.surge, .surgeMac].contains(target),
+           let version = node.version,
+           let obfs = node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           !obfs.isEmpty, obfs != "none",
+           version >= 6 || (version >= 4 && obfs != "http") { return false }
         // Stash before iOS 3.6 rejects Snell v4/v5 at configuration load time.
         // Until a client-version preference exists, use the compatible v1-v3
         // baseline. Never rewrite the version: it must match the server.
@@ -1149,7 +1173,7 @@ struct ConfigurationGenerator {
             // Only the WebSocket mode is modelled. These clients either expose
             // SIP003 directly or have a documented equivalent; the others must
             // skip instead of silently exporting plain Shadowsocks.
-            guard node.transport == "ws",
+            guard node.transport?.lowercased() == "ws",
                   [.clash, .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi, .karing, .shadowrocket, .quanx, .hiddify, .singBox].contains(target) else { return false }
         }
         if !canExpressTransport(of: node, on: target, supportedKindsOverride: supportedKindsOverride) { return false }
@@ -1288,6 +1312,16 @@ struct ConfigurationGenerator {
         default:
             return true
         }
+    }
+
+    /// Built-in policies Surfboard documents (profile-format/proxy/built-in-proxy):
+    /// DIRECT, REJECT, and REJECT-TINYGIF, which it handles as REJECT.
+    static let surfboardBuiltinPolicies: Set<String> = ["DIRECT", "REJECT", "REJECT-TINYGIF"]
+
+    /// Surge's other rejects still refuse the request on Surfboard as plain
+    /// REJECT; anything else Surge-only (CELLULAR, HYBRID…) has no stand-in.
+    static func surfboardRejectSubstitute(for policy: String) -> String? {
+        ["REJECT-DROP", "REJECT-NO-DROP"].contains(policy.uppercased()) ? "REJECT" : nil
     }
 
     /// Surge's `encryption` value is the client string `xray vlessenc`
@@ -1814,6 +1848,8 @@ struct ConfigurationGenerator {
     /// profile as written and only replace system/dhcp sources. Pharos Pro
     /// publishes no DNS documentation, so like Karing it is left out.
     static let clashStrictDNSTargets: Set<ClientTarget> = [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi]
+    /// Clients whose core is mihomo and so read its `dns.ipv6`.
+    static let clashDNSIPv6Targets = clashStrictDNSTargets.union([.pharos])
     private static let clashTUNTargets = clashStrictDNSTargets
 
     /// With fake-ip a proxied domain is never resolved on the device: the
@@ -1834,9 +1870,16 @@ struct ConfigurationGenerator {
         let nameservers = encryptedDNS(settings).map { clashDNSServer($0, target: target) }
         let protectionMode = settings?.dnsProtectionMode ?? .standard
         let proxiedGroup = clashResolvesThroughProxy(settings, target: target, dnsGroup: dnsGroup) ? dnsGroup : nil
-        var output = "ipv6: \(settings?.ipv6Enabled ?? true)\n\n"
+        let ipv6 = settings?.ipv6Enabled ?? true
+        var output = "ipv6: \(ipv6)\n\n"
         output += "dns:\n"
         output += "  enable: true\n"
+        // mihomo's `dns.ipv6` defaults to false on its own (config.go,
+        // DefaultRawConfig) and then answers every AAAA query empty, so the
+        // top-level switch alone never brought IPv6 back. Stash shows the key
+        // only as an example and keeps its tunnel IPv4-only by default;
+        // Karing runs sing-box. Neither is changed.
+        if Self.clashDNSIPv6Targets.contains(target) { output += "  ipv6: \(ipv6)\n" }
         if protectionMode != .followScheme {
             output += "  enhanced-mode: fake-ip\n"
             output += "  fake-ip-range: 198.18.0.1/16\n"
@@ -2100,8 +2143,8 @@ struct ConfigurationGenerator {
         if clashResolvesTerminalGeoIP(scheme.networkSettings, target: target, dnsGroup: dnsGroup) {
             ruleLines = releasingTerminalGeoIP(ruleLines, sourceWroteNoResolve: lastSourceWroteNoResolve)
         }
-        for line in ruleLines { output += "  - \(line)\n" }
-        if let final = rulePlan.finalGroupName { output += "  - MATCH,\(final)\n" }
+        for line in ruleLines { output += "  - \(yamlRule(line))\n" }
+        if let final = rulePlan.finalGroupName { output += "  - \(yamlRule("MATCH,\(final)"))\n" }
         return output
     }
 
@@ -2173,7 +2216,7 @@ struct ConfigurationGenerator {
                     testURL: group.testURL,
                     interval: group.interval,
                     tolerance: group.tolerance,
-                    smart: group.kind == .smart && [.surge, .surgeMac].contains(target)
+                    smart: group.kind == .smart && [.surge, .surgeMac].contains(target) && surgeDialect != .surfboard
                 )
             case .fallback, .loadBalance:
                 var values = inlineMembers.map(confName)
@@ -2204,7 +2247,7 @@ struct ConfigurationGenerator {
             case .inlineSet(let set):
                 output += "RULE-SET,\(set.identifier),\(confName(set.policyName))" + (set.noResolve ? ",no-resolve" : "") + "\n"
             case .inline(let rule):
-                if let mapped = mappedRule(rule.line, policyName: rule.policyName, target: target) {
+                if let mapped = mappedRule(rule.line, policyName: rule.policyName, target: target, surgeDialect: surgeDialect) {
                     output += mapped + "\n"
                 }
             }
@@ -2532,8 +2575,8 @@ struct ConfigurationGenerator {
         if clashResolvesTerminalGeoIP(nil, target: target, dnsGroup: dnsGroup) {
             ruleLines = releasingTerminalGeoIP(ruleLines, sourceWroteNoResolve: lastSourceWroteNoResolve)
         }
-        for line in ruleLines { output += "  - \(line)\n" }
-        output += "  - MATCH,\(clashPolicyName(preset.finalPolicy))\n"
+        for line in ruleLines { output += "  - \(yamlRule(line))\n" }
+        output += "  - \(yamlRule("MATCH,\(clashPolicyName(preset.finalPolicy))"))\n"
         return output
     }
 
@@ -2565,6 +2608,9 @@ struct ConfigurationGenerator {
                 values.append("      mode: websocket")
                 if let mux = node.pluginMux { values.append("      mux: \(mux ? "true" : "false")") }
                 if node.tls { values.append("      tls: true") }
+                // Documented beside `tls` in mihomo's and Stash's v2ray-plugin
+                // options; without it a self-signed server fails verification.
+                if node.tls, node.skipCertificateVerification { values.append("      skip-cert-verify: true") }
                 if let host = node.hostHeader, !host.isEmpty { values.append("      host: \(yaml(host))") }
                 if let path = node.exportablePath { values.append("      path: \(yaml(path))") }
             } else if let mode = simpleObfsMode(node) {
@@ -2591,6 +2637,9 @@ struct ConfigurationGenerator {
             ]
             if let value = node.protocolParam, !value.isEmpty { values.append("    protocol-param: \(yaml(value))") }
             if let value = node.obfsParam, !value.isEmpty { values.append("    obfs-param: \(yaml(value))") }
+            // mihomo leaves `udp` off unless asked; Loon and QuanX already
+            // relay UDP for the same SSR node.
+            values.append("    udp: \(node.udpRelayEnabled ?? true)")
         case .vmess:
             values += [
                 "    uuid: \(yaml(node.exportableUUID ?? ""))",
@@ -2613,7 +2662,8 @@ struct ConfigurationGenerator {
                 "    udp: true"
             ]
             if let sni = node.sni, !sni.isEmpty { values.append("    sni: \(yaml(sni))") }
-            if let ports = node.portHopping, !ports.isEmpty { values.append("    ports: \(yaml(ports))") }
+            let ports = Self.portHoppingRanges(node.portHopping)
+            if !ports.isEmpty { values.append("    ports: \(yaml(ports.joined(separator: ",")))") }
             appendClashALPN(node, to: &values)
             appendClashCertificateFingerprint(node, target: target, to: &values)
             if let obfs = hysteria2Obfs(node) {
@@ -2654,7 +2704,8 @@ struct ConfigurationGenerator {
             }
             // Stash reads TUIC as v4 unless told otherwise; Tower writes v5.
             if target == .clash { values.append("    version: 5") }
-            if let ports = node.portHopping, !ports.isEmpty { values.append("    ports: \(yaml(ports))") }
+            let ports = Self.portHoppingRanges(node.portHopping)
+            if !ports.isEmpty { values.append("    ports: \(yaml(ports.joined(separator: ",")))") }
             appendClashALPN(node, to: &values)
             appendClashCertificateFingerprint(node, target: target, to: &values)
             appendClashClientFingerprint(node, to: &values)
@@ -2663,8 +2714,8 @@ struct ConfigurationGenerator {
                 "    private-key: \(yaml(node.wireGuardPrivateKey ?? ""))",
                 "    public-key: \(yaml(node.wireGuardPublicKey ?? ""))"
             ]
-            if let value = node.wireGuardIPv4 { values.append("    ip: \(yaml(value))") }
-            if let value = node.wireGuardIPv6 { values.append("    ipv6: \(yaml(value))") }
+            if let value = wireGuardAddress(node.wireGuardIPv4) { values.append("    ip: \(yaml(value))") }
+            if let value = wireGuardAddress(node.wireGuardIPv6) { values.append("    ipv6: \(yaml(value))") }
             values.append("    allowed-ips: \(yamlList(csv(node.wireGuardAllowedIPs)))")
             if let value = node.wireGuardPreSharedKey, !value.isEmpty {
                 values.append("    pre-shared-key: \(yaml(value))")
@@ -2712,6 +2763,9 @@ struct ConfigurationGenerator {
         case .socks5, .http:
             if let username = node.username, !username.isEmpty { values.append("    username: \(yaml(username))") }
             if let password = node.password, !password.isEmpty { values.append("    password: \(yaml(password))") }
+            // SOCKS5 carries UDP (UDP ASSOCIATE), but mihomo and Stash leave
+            // it off unless asked; Surge and Loon already write it on.
+            if node.kind == .socks5 { values.append("    udp: \(node.udpRelayEnabled ?? true)") }
             values.append("    tls: \(node.tls)")
             if node.tls {
                 if let sni = node.sni, !sni.isEmpty { values.append("    sni: \(yaml(sni))") }
@@ -2776,13 +2830,9 @@ struct ConfigurationGenerator {
     /// A multi-line value (an SSH private key) as one double-quoted scalar.
     /// `yaml(_:)` folds line breaks away, which would break the key.
     private func yamlMultiline(_ value: String) -> String {
-        let escaped = value.replacingOccurrences(of: "\r\n", with: "\n")
+        let normalized = value.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-            .replacingOccurrences(of: "\t", with: "\\t")
-        return "\"\(escaped)\""
+        return "\"\(Self.yamlEscaped(normalized, keepingNewlines: true))\""
     }
 
     /// REALITY needs the server's public key and short id; without them the
@@ -2850,7 +2900,12 @@ struct ConfigurationGenerator {
             let key = node.kind == .trojan ? "sni" : "servername"
             values.append("    \(key): \(yaml(sni))")
         }
-        if node.kind == .trojan { appendClashALPN(node, to: &values) }
+        // VMess and VLESS take the same `alpn` list over TLS (mihomo's
+        // VmessOption / VlessOption); XHTTP over h3 and CDN fronts that pin
+        // http/1.1 depend on it. Shadowsocks writes its own below.
+        if node.kind == .trojan || ([.vmess, .vless].contains(node.kind) && node.tls) {
+            appendClashALPN(node, to: &values)
+        }
         appendClashCertificateFingerprint(node, target: target, to: &values)
         appendClashReality(node, target: target, to: &values)
         if node.kind == .vless, let flow = node.flow, !flow.isEmpty {
@@ -3344,6 +3399,16 @@ struct ConfigurationGenerator {
         return [confValue(username), confValue(password)]
     }
 
+    /// A WireGuard interface address without its prefix length. Surge's
+    /// `self-ip`, Loon's `interface-ip`, Egern's `local_ipv4` and the Clash
+    /// `ip` field all document a bare address (mihomo adds /32 or /128
+    /// itself); share links often carry `10.0.0.2/32`. sing-box takes the
+    /// prefix and keeps its own path.
+    private func wireGuardAddress(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return String(trimmed.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)[0])
+    }
+
     private func wireGuardSectionName(_ node: ProxyNode) -> String {
         "tower-\(node.id.uuidString.lowercased())"
     }
@@ -3351,18 +3416,21 @@ struct ConfigurationGenerator {
     private func surgeWireGuardSections(_ nodes: [ProxyNode]) -> String {
         var output = ""
         for node in nodes where node.kind == .wireguard {
+            // Every value is subscription text: a line break in one would
+            // end the setting and start another one in the section.
+            let line = collapsingLineBreaks
             output += "\n[WireGuard \(wireGuardSectionName(node))]\n"
-            output += "private-key = \(node.wireGuardPrivateKey ?? "")\n"
-            if let value = node.wireGuardIPv4, !value.isEmpty { output += "self-ip = \(value)\n" }
-            if let value = node.wireGuardIPv6, !value.isEmpty { output += "self-ip-v6 = \(value)\n" }
-            if let value = node.wireGuardDNS, !value.isEmpty { output += "dns-server = \(value)\n" }
+            output += "private-key = \(line(node.wireGuardPrivateKey ?? ""))\n"
+            if let value = wireGuardAddress(node.wireGuardIPv4) { output += "self-ip = \(line(value))\n" }
+            if let value = wireGuardAddress(node.wireGuardIPv6) { output += "self-ip-v6 = \(line(value))\n" }
+            if let value = node.wireGuardDNS, !value.isEmpty { output += "dns-server = \(line(value))\n" }
             if let value = node.wireGuardMTU { output += "mtu = \(value)\n" }
             var peer = [
-                "public-key = \(node.wireGuardPublicKey ?? "")",
-                "allowed-ips = \"\(node.wireGuardAllowedIPs ?? "0.0.0.0/0, ::/0")\"",
-                "endpoint = \(node.endpoint)"
+                "public-key = \(line(node.wireGuardPublicKey ?? ""))",
+                "allowed-ips = \(surgeQuoted(node.wireGuardAllowedIPs ?? "0.0.0.0/0, ::/0"))",
+                "endpoint = \(line(node.endpoint))"
             ]
-            if let value = node.wireGuardPreSharedKey, !value.isEmpty { peer.append("preshared-key = \(value)") }
+            if let value = node.wireGuardPreSharedKey, !value.isEmpty { peer.append("preshared-key = \(line(value))") }
             if let value = node.wireGuardPersistentKeepalive { peer.append("keepalive = \(value)") }
             if let bytes = wireGuardReservedBytes(node), bytes.count == 3 {
                 peer.append("client-id = \(bytes.map(String.init).joined(separator: "/"))")
@@ -3449,7 +3517,7 @@ struct ConfigurationGenerator {
             appendValue(node.realityPublicKey, key: "reality-public-key", to: &values)
             appendValue(node.realityShortID?.trimmingCharacters(in: .whitespacesAndNewlines),
                         key: "reality-short-id", to: &values)
-            appendValue(node.alpn, key: "alpn", to: &values)
+            appendQuotedALPN(node, to: &values)
         } else {
             appendSurgeTLS(node, includeTLSFlag: true, to: &values)
         }
@@ -3480,9 +3548,11 @@ struct ConfigurationGenerator {
 
     /// Leaf-certificate SHA-256, distinct from both uTLS and public-key pins.
     /// Intrinsically TLS protocols also cover snapshots with an old false flag.
+    /// Trust Tunnel is TLS or QUIC and takes Surge's common TLS parameters
+    /// (manual.nssurge.com/policies/tls.html), the pin among them.
     private func certificatePin(_ node: ProxyNode) -> String? {
         guard !node.usesReality,
-              [.trojan, .hysteria, .hysteria2, .tuic, .masque, .anytls].contains(node.kind)
+              [.trojan, .hysteria, .hysteria2, .tuic, .masque, .anytls, .trustTunnel].contains(node.kind)
                 || (node.tls && [.vmess, .vless, .http, .socks5, .shadowsocks].contains(node.kind)),
               let raw = node.certificateFingerprint else { return nil }
         let pin = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3499,7 +3569,7 @@ struct ConfigurationGenerator {
         if includeTLSFlag, node.tls { values.append("tls=true") }
         appendValue(node.sni, key: "sni", to: &values)
         if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
-        appendValue(node.alpn, key: "alpn", to: &values)
+        appendQuotedALPN(node, to: &values)
     }
 
     private func surgeSelect(
@@ -3737,7 +3807,7 @@ struct ConfigurationGenerator {
             appendValue(node.transport, key: "transport", to: &values)
             appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
             appendValue(node.hostHeader, key: "host", to: &values)
-            appendValue(node.alpn, key: "alpn", to: &values)
+            appendQuotedALPN(node, to: &values)
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
             appendValue(node.sni, key: "tls-name", to: &values)
             values.append("udp=true")
@@ -3760,12 +3830,12 @@ struct ConfigurationGenerator {
             appendValue(node.sni, key: "tls-name", to: &values)
             values += ["udp=true", "fast-open=true"]
         case .wireguard:
-            values = [
-                "wireguard",
-                "interface-ip=\(node.wireGuardIPv4 ?? "")",
-                "private-key=\(loonQuoted(node.wireGuardPrivateKey ?? ""))"
-            ]
-            if let value = node.wireGuardIPv6, !value.isEmpty { values.append("interface-ipv6=\(value)") }
+            // nsloon.app/docs/Node writes both addresses bare. An IPv6-only
+            // interface leaves `interface-ip` out rather than writing it empty.
+            values = ["wireguard"]
+            if let value = wireGuardAddress(node.wireGuardIPv4) { values.append("interface-ip=\(confValue(value))") }
+            values.append("private-key=\(loonQuoted(node.wireGuardPrivateKey ?? ""))")
+            if let value = wireGuardAddress(node.wireGuardIPv6) { values.append("interface-ipv6=\(confValue(value))") }
             if let value = node.wireGuardMTU { values.append("mtu=\(value)") }
             if let value = node.wireGuardDNS, !value.isEmpty { values.append("dns=\(value)") }
             if let value = node.wireGuardPersistentKeepalive { values.append("keepalive=\(value)") }
@@ -3791,7 +3861,7 @@ struct ConfigurationGenerator {
             if node.tls {
                 values.append("over-tls=true")
                 appendValue(node.sni, key: "sni", to: &values)
-                appendValue(node.alpn, key: "alpn", to: &values)
+                appendQuotedALPN(node, to: &values)
                 if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
             }
             values.append("udp=true")
@@ -3801,7 +3871,7 @@ struct ConfigurationGenerator {
             if node.tls {
                 if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
                 appendValue(node.sni, key: "sni", to: &values)
-                appendValue(node.alpn, key: "alpn", to: &values)
+                appendQuotedALPN(node, to: &values)
             }
         // Loon implements neither, and writes(_:to:excluding:) filters them
         // out before generation, so this branch is defensive only.
@@ -3855,8 +3925,11 @@ struct ConfigurationGenerator {
         if let flow = node.flow, !flow.isEmpty { values.append("flow=\(confValue(flow))") }
         appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
         appendValue(node.exportableTransportHost, key: "host", to: &values)
-        values.append("over-tls=\(node.tls)")
-        appendValue(node.sni, key: "tls-name", to: &values)
+        // Loon's Reality examples (nsloon.app/docs/Node) are TLS with `sni`,
+        // as the Trojan / AnyTLS branch already writes. A node whose stored
+        // TLS flag is false still needs `over-tls=true` for Reality.
+        values.append("over-tls=\(node.tls || node.usesReality)")
+        appendValue(node.sni, key: node.usesReality ? "sni" : "tls-name", to: &values)
         if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
         // Loon leaves UDP off unless asked, so VMess and VLESS nodes silently
         // sent no UDP through the proxy while SS and Trojan did.
@@ -3983,10 +4056,39 @@ struct ConfigurationGenerator {
         filter: String?
     ) -> [String] {
         guard !aliases.isEmpty else { return [] }
-        let aliasRegex = exactNameFilter(aliases) ?? ".*"
-        var values = ["resource-tag-regex=\(aliasRegex)"]
-        if let filter, !filter.isEmpty { values.append("server-tag-regex=\(filter)") }
+        // The resource tags are written through confName, so the regex has
+        // to name them that way too.
+        let aliasRegex = exactNameFilter(aliases.map(confName)) ?? ".*"
+        var values = ["resource-tag-regex=\(Self.quanXRegexValue(aliasRegex))"]
+        if let filter, !filter.isEmpty { values.append("server-tag-regex=\(Self.quanXRegexValue(filter))") }
         return values
+    }
+
+    /// A Quantumult X policy line is split at every comma, and a regex has
+    /// no escape for it there. A literal comma (a node name in an exact
+    /// filter, `[,，]` in a class) is spelled `\x2C`, which matches the same
+    /// character. A quantifier's comma (`{1,3}`) is left as is: no other
+    /// spelling exists.
+    static func quanXRegexValue(_ pattern: String) -> String {
+        var result = ""
+        var escaped = false, inClass = false, inQuantifier = false
+        for character in collapsingLineBreaks(pattern) {
+            if escaped {
+                result += character == "," ? "x2C" : String(character)
+                escaped = false
+                continue
+            }
+            switch character {
+            case "\\": escaped = true; result.append(character)
+            case "[" where !inClass: inClass = true; result.append(character)
+            case "]" where inClass: inClass = false; result.append(character)
+            case "{" where !inClass: inQuantifier = true; result.append(character)
+            case "}" where inQuantifier: inQuantifier = false; result.append(character)
+            case "," where inClass || !inQuantifier: result += "\\x2C"
+            default: result.append(character)
+            }
+        }
+        return result
     }
 
     private func quanXNode(_ source: ProxyNode) -> String {
@@ -3997,16 +4099,20 @@ struct ConfigurationGenerator {
         case .shadowsocks:
             prefix = "shadowsocks"
             values += ["method=\(node.cipher ?? "aes-256-gcm")", "password=\(confValue(node.password ?? ""))", "udp-relay=\(node.udpRelayEnabled ?? true)"]
+            // simple-obfs comes before native TLS: an `obfs=tls` node may
+            // also carry a true TLS flag, and `over-tls` is a different
+            // protocol (Shadowsocks inside real TLS) that never handshakes
+            // with a simple-obfs server.
             if node.plugin == "v2ray-plugin" {
                 values.append("obfs=\(node.tls ? "wss" : "ws")")
                 appendValue(node.hostHeader, key: "obfs-host", to: &values)
                 appendValue(node.exportablePath, key: "obfs-uri", to: &values)
-            } else if node.tls {
-                values.append("obfs=over-tls")
-                appendValue(node.sni, key: "obfs-host", to: &values)
             } else if let mode = simpleObfsMode(node) {
                 values.append("obfs=\(mode)")
                 appendValue(node.obfsParam, key: "obfs-host", to: &values)
+            } else if node.tls {
+                values.append("obfs=over-tls")
+                appendValue(node.sni, key: "obfs-host", to: &values)
             }
         case .shadowsocksR:
             prefix = "shadowsocks"
@@ -4081,8 +4187,13 @@ struct ConfigurationGenerator {
             values.append("over-tls=true")
             appendValue(node.sni, key: "tls-host", to: &values)
         }
-        // Hysteria 2 is always TLS (QUIC), whatever the stored flag says.
-        if node.tls || [.trojan, .anytls, .hysteria2].contains(node.kind) {
+        // Hysteria 2 is always TLS (QUIC), whatever the stored flag says, and
+        // Reality is TLS even when an import left the flag false. simple-obfs
+        // `tls` only imitates a handshake: no TLS options belong to it.
+        let realTLS = node.kind == .shadowsocks
+            ? simpleObfsMode(node) == nil && node.tls
+            : node.tls || node.usesReality || [.trojan, .anytls, .hysteria2].contains(node.kind)
+        if realTLS {
             appendQuanXTLS(node, to: &values)
         }
         // Quantumult X relays UDP only when a server line asks for it; these
@@ -4095,6 +4206,10 @@ struct ConfigurationGenerator {
     }
 
     private func appendQuanXTransport(_ node: ProxyNode, to values: inout [String]) {
+        // Reality rides on TLS: a node imported with security=reality and no
+        // separate TLS flag lost `over-tls`, and with it every Reality field.
+        var node = node
+        if node.usesReality { node.tls = true }
         if node.transport == "ws" {
             values.append("obfs=\(node.tls ? "wss" : "ws")")
             let transportHost = node.kind == .vless
@@ -4155,9 +4270,17 @@ struct ConfigurationGenerator {
     /// list differently, but every entry is a port or a `low-high` range.
     func portHoppingEntries(_ node: ProxyNode) -> [String] {
         guard node.kind == .hysteria2 else { return [] }
-        return (node.portHopping ?? "")
+        return Self.portHoppingRanges(node.portHopping)
+    }
+
+    /// Port hopping as `low-high` or single-port entries. Some producers
+    /// write ranges with a colon (`20000:30000`); the writers below expect
+    /// a dash, and sing-box turned the colon form into
+    /// `20000:30000:20000:30000`.
+    static func portHoppingRanges(_ value: String?) -> [String] {
+        (value ?? "")
             .split(whereSeparator: { $0 == "," || $0 == ";" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ":", with: "-") }
             .filter { !$0.isEmpty }
     }
 
@@ -4203,10 +4326,12 @@ struct ConfigurationGenerator {
 
     /// Shared by the built-in presets and by imported schemes, whose policy
     /// names come from the imported file rather than from `RulePolicy`.
-    private func mappedRule(_ rule: String, policyName: String, target: ClientTarget) -> String? {
+    private func mappedRule(_ rule: String, policyName: String, target: ClientTarget,
+                            surgeDialect: SurgeDialect = .surge) -> String? {
         let policyName = [.surge, .surgeMac, .loon, .quanx].contains(target) ? confName(policyName) : policyName
         if RoutingRuleCapabilities.compiledTargets.contains(target) {
-            return RoutingRuleCapabilities.render(rule, policy: policyName, target: target)
+            return RoutingRuleCapabilities.render(rule, policy: policyName, target: target,
+                                                  surfboard: surgeDialect == .surfboard)
         }
         // Quantumult X is the only client left on this path. It has no
         // logical rules, and no source-address rule: dropping mihomo's `src`
@@ -4421,6 +4546,10 @@ struct ConfigurationGenerator {
         var counts: [String: Int] = [:]
         return nodes.map { node in
             var copy = node
+            // The capability checks compare transports case-insensitively;
+            // the writers match exact names ("ws", "grpc"…). A stored "WS"
+            // passed the first and was then written without its ws-opts.
+            copy.transport = node.transport?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let displayName = NodeRegionResolver.displayName(for: node)
             var base = displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? node.endpoint : displayName
             if reservedNames.contains(base) {
@@ -4446,10 +4575,44 @@ struct ConfigurationGenerator {
     /// A raw newline inside a double-quoted YAML scalar ends the value, so it is
     /// folded away before the quote and backslash escapes are applied.
     private func yaml(_ value: String) -> String {
-        let escaped = collapsingLineBreaks(value)
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\""
+        "\"\(Self.yamlEscaped(collapsingLineBreaks(value)))\""
+    }
+
+    /// Backslash and quote, then every character YAML does not allow raw in
+    /// a double-quoted scalar: C0 controls, DEL and C1 controls as `\xNN`
+    /// (YAML's printable set excludes them; go-yaml, so mihomo, refuses the
+    /// file). Line breaks are folded by the caller. Tab is legal but escaped.
+    static func yamlEscaped(_ value: String, keepingNewlines: Bool = false) -> String {
+        var result = ""
+        result.unicodeScalars.reserveCapacity(value.unicodeScalars.count)
+        for scalar in value.unicodeScalars {
+            switch scalar {
+            case "\\": result += "\\\\"
+            case "\"": result += "\\\""
+            case "\t": result += "\\t"
+            case "\n" where keepingNewlines: result += "\\n"
+            case _ where scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value):
+                result += String(format: "\\x%02X", scalar.value)
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    /// A rule line as a YAML sequence item. Ordinary rules stay plain, so the
+    /// file reads as before; one a plain scalar would cut or turn into a
+    /// mapping (`Node #1` starts a comment, `A: B` makes a key) is quoted.
+    /// mihomo 1.19.31 failed `- MATCH,A: B` with "cannot unmarshal !!map".
+    private func yamlRule(_ line: String) -> String {
+        let indicators = Set("-?:,[]{}#&*!|>'\"%@`")
+        let needsQuotes = line.isEmpty
+            || line.first.map { indicators.contains($0) || $0.isWhitespace } == true
+            || line.last?.isWhitespace == true || line.hasSuffix(":")
+            || line.contains(": ") || line.contains(" #") || line.contains(":\t") || line.contains("\t#")
+            || line.unicodeScalars.contains {
+                $0.value < 0x20 || (0x7F...0x9F).contains($0.value) || [0x2028, 0x2029, 0xFEFF].contains($0.value)
+            }
+        return needsQuotes ? yaml(line) : line
     }
 
     // Node names come from subscription remarks, which are untrusted text. A
@@ -4497,6 +4660,16 @@ struct ConfigurationGenerator {
     /// Loon's positional credential fields are quoted in its documented node
     /// syntax. Escaping here also prevents commas inside credentials from
     /// becoming extra fields.
+    /// Surge (policies/tls.html) and Loon (docs/Node) take several ALPN
+    /// protocols as one comma-separated value in double quotes,
+    /// `alpn="h2,http/1.1"`. `confValue` turned the comma into `%2C`,
+    /// which both read as part of a single protocol name.
+    private func appendQuotedALPN(_ node: ProxyNode, to values: inout [String]) {
+        let protocols = ALPNList.values(node.alpn)
+        guard !protocols.isEmpty else { return }
+        values.append("alpn=" + (protocols.count == 1 ? confValue(protocols[0]) : loonQuoted(protocols.joined(separator: ","))))
+    }
+
     private func loonQuoted(_ value: String) -> String {
         let escaped = collapsingLineBreaks(value)
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -4505,10 +4678,18 @@ struct ConfigurationGenerator {
     }
 
     private func collapsingLineBreaks(_ value: String) -> String {
+        Self.collapsingLineBreaks(value)
+    }
+
+    /// YAML 1.1 readers also break lines at NEL, U+2028 and U+2029.
+    static func collapsingLineBreaks(_ value: String) -> String {
         value
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\u{2028}", with: " ")
+            .replacingOccurrences(of: "\u{2029}", with: " ")
+            .replacingOccurrences(of: "\u{85}", with: " ")
     }
 }
 
@@ -4623,7 +4804,7 @@ extension ConfigurationGenerator {
         // Hiddify lists every outbound as a choice; without §hide§ the
         // ShadowTLS helper appeared there and failed its latency test.
         outbounds += singBoxNodeOutbounds(
-            nodes.filter { target != .singBox || $0.kind != .wireguard },
+            nodes.filter { $0.kind != .wireguard },
             reservedTags: Set(outbounds.compactMap { $0["tag"] as? String }),
             hideHelpers: target == .hiddify
         )
@@ -4654,10 +4835,13 @@ extension ConfigurationGenerator {
             ]
         ]
 
-        if target == .singBox {
-            let endpoints = nodes.compactMap { singBoxWireGuardEndpoint($0) ?? singBoxMASQUEEndpoint($0) }
-            if !endpoints.isEmpty { configuration["endpoints"] = endpoints }
+        // Hiddify's legacy `wireguard` outbound is gone from its v5 core
+        // (renamed `wireguard_legacy`, plain `wireguard` now fails to start);
+        // every hiddify-core release since 4.0 reads endpoints instead.
+        let endpoints = nodes.compactMap {
+            singBoxWireGuardEndpoint($0) ?? (target == .singBox ? singBoxMASQUEEndpoint($0) : nil)
         }
+        if !endpoints.isEmpty { configuration["endpoints"] = endpoints }
 
         if target == .singBox {
             SingBoxDNSPolicy.apply(to: &configuration, nodeTags: nodeTags,
@@ -5216,7 +5400,7 @@ extension ConfigurationGenerator {
         // Hiddify lists every outbound as a choice; without §hide§ the
         // ShadowTLS helper appeared there and failed its latency test.
         outbounds += singBoxNodeOutbounds(
-            nodes.filter { target != .singBox || $0.kind != .wireguard },
+            nodes.filter { $0.kind != .wireguard },
             reservedTags: Set(outbounds.compactMap { $0["tag"] as? String }),
             hideHelpers: target == .hiddify
         )
@@ -5366,10 +5550,13 @@ extension ConfigurationGenerator {
             configuration["route"] = route
         }
 
-        if target == .singBox {
-            let endpoints = nodes.compactMap { singBoxWireGuardEndpoint($0) ?? singBoxMASQUEEndpoint($0) }
-            if !endpoints.isEmpty { configuration["endpoints"] = endpoints }
+        // Hiddify's legacy `wireguard` outbound is gone from its v5 core
+        // (renamed `wireguard_legacy`, plain `wireguard` now fails to start);
+        // every hiddify-core release since 4.0 reads endpoints instead.
+        let endpoints = nodes.compactMap {
+            singBoxWireGuardEndpoint($0) ?? (target == .singBox ? singBoxMASQUEEndpoint($0) : nil)
         }
+        if !endpoints.isEmpty { configuration["endpoints"] = endpoints }
 
         if target == .singBox {
             SingBoxDNSPolicy.apply(to: &configuration,
@@ -5710,12 +5897,10 @@ extension ConfigurationGenerator {
         default: return nil
         }
         var lines = "\(pad)match: \(yaml(value))\n"
-        // GEOIP always skips resolution, matching the other clients; an IP
-        // rule keeps whatever the source asked for. Egern documents the flag
-        // for top-level IP rules only.
-        let skipsResolution = condition.type == "GEOIP"
-            || condition.options.contains { $0.lowercased() == "no-resolve" }
-        if topLevel, ["geoip", "ip_cidr", "ip_cidr6", "asn"].contains(key), skipsResolution {
+        // Every IP rule skips resolution, matching the other clients
+        // (CLAUDE.md #25: IP rules get `no-resolve` automatically). Egern
+        // documents the flag for top-level IP rules only.
+        if topLevel, ["geoip", "ip_cidr", "ip_cidr6", "asn"].contains(key) {
             lines += "\(pad)no_resolve: true\n"
         }
         return (key, lines)
@@ -5813,8 +5998,8 @@ extension ConfigurationGenerator {
             endpoint()
             body.append("      private_key: \(yaml(node.wireGuardPrivateKey ?? ""))")
             body.append("      peer_public_key: \(yaml(node.wireGuardPublicKey ?? ""))")
-            if let value = node.wireGuardIPv4 { body.append("      local_ipv4: \(yaml(value))") }
-            if let value = node.wireGuardIPv6 { body.append("      local_ipv6: \(yaml(value))") }
+            if let value = wireGuardAddress(node.wireGuardIPv4) { body.append("      local_ipv4: \(yaml(value))") }
+            if let value = wireGuardAddress(node.wireGuardIPv6) { body.append("      local_ipv6: \(yaml(value))") }
             if let value = node.wireGuardPreSharedKey, !value.isEmpty {
                 body.append("      preshared_key: \(yaml(value))")
             }

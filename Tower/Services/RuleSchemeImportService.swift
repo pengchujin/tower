@@ -110,7 +110,7 @@ struct RuleSchemeImportService {
         try Task.checkCancellation()
         await progress?(RuleImportProgress(stage: .configuration, sources: [RuleImportDownloadFailure.sourceName(url)]))
         let payload: Data
-        do { payload = try await fetch(url) }
+        do { payload = try await fetch(url, limit: Self.maximumConfigurationBytes) }
         catch {
             try Task.checkCancellation()
             throw RuleImportDownloadError(failures: [downloadFailure(url, error: error)], isRulesetFailure: false)
@@ -312,7 +312,9 @@ struct RuleSchemeImportService {
     /// turn into thousands of garbage rules that broke the exported profile.
     static func ruleListText(_ data: Data) -> String? {
         guard !data.contains(0) else { return nil }
-        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+        // A UTF-8 BOM would otherwise stick to the first rule or `payload:`.
+        let body = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
+        return String(data: body, encoding: .utf8) ?? String(data: body, encoding: .isoLatin1)
     }
 
     private func download(_ url: URL, generation: UUID) async -> Bool {
@@ -372,23 +374,50 @@ struct RuleSchemeImportService {
     /// surface as a parse error that says nothing about the real mistake.
     static func looksLikeWebPage(_ data: Data) -> Bool {
         guard let head = String(data: data.prefix(1_024), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
             .lowercased() else { return false }
         return head.hasPrefix("<!doctype html") || head.hasPrefix("<html")
     }
 
-    private func fetch(_ url: URL) async throws -> Data {
+    /// A configuration is held to the same limit as a local file. Rule lists
+    /// get more room (the largest maintained domain lists are a few MB), but
+    /// still a bound: up to ``batchSize`` download at once.
+    static let maximumConfigurationBytes = maximumLocalBytes
+    static let maximumRuleListBytes = 16 * 1_024 * 1_024
+
+    private func fetch(_ url: URL, limit: Int = Self.maximumRuleListBytes) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
+        // Refreshing is an explicit request for the current file; an HTTP
+        // cache in `URLSession.shared` could otherwise answer with the old one.
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue("Tower/1.0 (iOS; local rule importer)", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await session.data(for: request)
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw RuleImportError.badResponse
         }
         guard (200 ..< 300).contains(http.statusCode) else {
             throw RuleImportError.httpStatus(http.statusCode)
         }
+        func tooLarge() -> Error {
+            limit == Self.maximumConfigurationBytes ? RuleImportError.fileTooLarge : URLError(.dataLengthExceedsMaximum)
+        }
+        if http.expectedContentLength > Int64(limit) { throw tooLarge() }
+        var data = Data()
+        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+        var chunk = [UInt8]()
+        chunk.reserveCapacity(64 * 1_024)
+        for try await byte in bytes {
+            chunk.append(byte)
+            if chunk.count == 64 * 1_024 {
+                data.append(contentsOf: chunk)
+                chunk.removeAll(keepingCapacity: true)
+                guard data.count <= limit else { throw tooLarge() }
+            }
+        }
+        data.append(contentsOf: chunk)
+        guard data.count <= limit else { throw tooLarge() }
         guard !data.isEmpty else { throw RuleImportError.emptyBody }
         return data
     }

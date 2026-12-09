@@ -359,6 +359,34 @@ final class SubscriptionInteractionTests: XCTestCase {
         )
     }
 
+    /// Audit 四 中优先级: the shared PNG carries the four-module quiet zone
+    /// ISO/IEC 18004 asks for; the on-screen image keeps its one module.
+    func testSharedQRCodePNGHasAFourModuleQuietZone() throws {
+        let value = "ss://example-share-link"
+        let symbol = try XCTUnwrap(QRCodeEncoder.encode(Data(value.utf8)))
+        let rendered = try XCTUnwrap(QRCodeRenderer.render(value))
+        let png = try XCTUnwrap(UIImage(data: rendered.pngData)?.cgImage)
+        XCTAssertEqual(png.width, (symbol.size + 8) * QRCodeRenderer.pixelsPerModule)
+        XCTAssertEqual(Int(rendered.image.size.width), (symbol.size + 2) * QRCodeRenderer.pixelsPerModule)
+
+        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                                options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
+        let decoded = detector.features(in: CIImage(cgImage: png)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+        XCTAssertEqual(decoded, [value])
+    }
+
+    /// Audit 四.5: the LAN panel's code carries the access key and is only
+    /// displayed, so it is rendered without writing a file.
+    func testInMemoryQRCodeWritesNoFile() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(QRCodeShareArtifactBuilder.folderName, isDirectory: true)
+        let before = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let image = await QRCodeImageBuilder.make(value: "http://192.168.1.2:65171/sub/token?target=auto")
+        XCTAssertNotNil(image)
+        let after = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        XCTAssertEqual(Set(after), Set(before))
+    }
+
     /// Tower's own encoder must produce codes a real decoder reads back, at
     /// every length a node link or subscription can plausibly reach.
     func testQRCodeEncoderRoundTripsThroughSystemDetector() throws {

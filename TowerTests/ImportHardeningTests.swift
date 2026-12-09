@@ -201,6 +201,69 @@ final class ImportHardeningTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path))
     }
 
+    /// Audit 四.5: launch and reset clear both credential folders completely;
+    /// the background pass keeps what a share sheet may still be reading; a
+    /// file written after the launch cut-off is never taken by it.
+    func testTemporaryShareFilesAreClearedByLaunchResetAndBackgroundRules() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TowerShareCleanup-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = ExportFileService.temporaryShareFolders(in: root)
+        XCTAssertEqual(folders.map(\.lastPathComponent), ["TowerExports", "TowerQRCodes"])
+        func write(_ name: String, in folder: URL, age: TimeInterval) throws -> URL {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(name)
+            try Data(name.utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: url.path)
+            return url
+        }
+        let service = ExportFileService()
+
+        let oldExport = try write("old.conf", in: folders[0], age: 3_600)
+        let recentQR = try write("recent.png", in: folders[1], age: 30)
+        service.purgeTemporaryShareFiles(olderThan: ExportFileService.sharingGracePeriod, temporaryDirectory: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldExport.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recentQR.path), "background keeps a file still being shared")
+
+        let launch = Date(timeIntervalSinceNow: -10)
+        let afterLaunch = try write("after-launch.conf", in: folders[0], age: 1)
+        service.purgeTemporaryShareFiles(olderThan: 0, now: launch, temporaryDirectory: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recentQR.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: afterLaunch.path))
+
+        service.purgeTemporaryShareFiles(olderThan: 0, temporaryDirectory: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: afterLaunch.path))
+    }
+
+    /// Audit 四.5: reset leaves no exported credentials behind and gives the
+    /// loopback import path a new secret.
+    @MainActor
+    func testResetClearsShareFilesAndRotatesTheImportToken() async throws {
+        let folders = ExportFileService.temporaryShareFolders()
+        var planted: [URL] = []
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("reset-\(UUID().uuidString).txt")
+            try Data("secret".utf8).write(to: url)
+            planted.append(url)
+        }
+        let stateURL = FileManager.default.temporaryDirectory.appendingPathComponent("tower-reset-share-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: stateURL) }
+        let model = AppModel(persistence: PersistenceStore(fileURL: stateURL), arguments: [])
+        // Launch already cleared files from before this process.
+        for url in planted { XCTAssertFalse(FileManager.default.fileExists(atPath: url.path)) }
+
+        let fresh = folders[0].appendingPathComponent("fresh-\(UUID().uuidString).conf")
+        try Data("secret".utf8).write(to: fresh)
+        model.didEnterBackground()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path), "a file still in a share sheet survives backgrounding")
+
+        let token = DirectImportAccessTokenStore.loadOrCreate()
+        await model.resetAllConfiguration()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fresh.path))
+        XCTAssertNotEqual(DirectImportAccessTokenStore.loadOrCreate(), token)
+    }
+
     // MARK: - Preview formatter
 
     func testSummaryDoesNotDependOnTheLengthOfTheRestOfTheConfiguration() {

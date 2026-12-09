@@ -609,17 +609,20 @@ struct RulesetContentView: View {
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                             .listRowBackground(Color.clear)
                     }
-                    if visibleLines.isEmpty {
+                    // Filter once per body pass; the empty check, the rows
+                    // and the header count all read the same result.
+                    let visible = visibleLines
+                    if visible.isEmpty {
                         ContentUnavailableView.search(text: searchText)
                             .listRowBackground(Color.clear)
                     } else {
                         Section {
-                            ForEach(Array(visibleLines.enumerated()), id: \.offset) { _, line in
+                            ForEach(Array(visible.enumerated()), id: \.offset) { _, line in
                                 RuleLineRow(line: line, showsKind: kind == nil)
                                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                             }
                         } header: {
-                            Text("\(visibleLines.count) 条规则")
+                            Text("\(visible.count) 条规则")
                         }
                     }
                 }
@@ -677,7 +680,15 @@ struct AddSupplementRuleSheet: View {
     let groupName: String
     @State private var kind: SupplementRule.Kind = .domainSuffix
     @State private var text: String
+    @State private var probedDestination: ProbedDestination?
     @FocusState private var isFocused: Bool
+
+    /// Where the last probed host currently goes. Probing walks every rule in
+    /// the scheme, so it runs after typing pauses rather than on each key.
+    private struct ProbedDestination {
+        let host: String
+        let text: String?
+    }
 
     init(model: AppModel, scheme: RuleScheme, groupName: String, initialValue: String = "") {
         self.model = model
@@ -733,6 +744,7 @@ struct AddSupplementRuleSheet: View {
                 }
             }
             .onAppear { isFocused = true }
+            .task(id: probeHost) { await probeCurrentDestination() }
         }
         .presentationDetents([.medium, .large])
     }
@@ -773,16 +785,48 @@ struct AddSupplementRuleSheet: View {
         }
     }
 
-    private func currentDestination(of rule: SupplementRule) -> String? {
-        let host: String
+    private static func probeHost(of rule: SupplementRule) -> String? {
         switch rule.kind {
-        case .domain, .domainSuffix: host = rule.value
-        case .ipRange: host = String(rule.value.split(separator: "/").first ?? "")
-        case .keyword: return nil
+        case .domain, .domainSuffix: rule.value
+        case .ipRange: String(rule.value.split(separator: "/").first ?? "")
+        case .keyword: nil
         }
-        guard let hit = model.probeRule(host: host, in: scheme).result.hit else { return nil }
-        if hit.groupName == groupName { return String(localized: "目前已经走这个策略组") }
-        return String(localized: "目前会走「\(RulePolicyPresentation.nameWithoutLeadingEmoji(hit.groupName))」")
+    }
+
+    private var probeHost: String? {
+        (try? parsed.get()).flatMap(Self.probeHost(of:))
+    }
+
+    /// Reads the debounced probe. Shows nothing while the host it was made
+    /// for no longer matches the input, rather than a stale destination.
+    private func currentDestination(of rule: SupplementRule) -> String? {
+        guard let host = Self.probeHost(of: rule),
+              let probedDestination,
+              probedDestination.host == host else { return nil }
+        return probedDestination.text
+    }
+
+    private func probeCurrentDestination() async {
+        guard let host = probeHost else {
+            probedDestination = nil
+            return
+        }
+        // The first probe (an initial value, or the first character typed)
+        // answers at once; later ones wait for typing to pause.
+        if probedDestination != nil {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+        }
+        let destination: String?
+        if let hit = model.probeRule(host: host, in: scheme).result.hit {
+            destination = hit.groupName == groupName
+                ? String(localized: "目前已经走这个策略组")
+                : String(localized: "目前会走「\(RulePolicyPresentation.nameWithoutLeadingEmoji(hit.groupName))」")
+        } else {
+            destination = nil
+        }
+        guard !Task.isCancelled else { return }
+        probedDestination = ProbedDestination(host: host, text: destination)
     }
 
     private func existingOwner(of rule: SupplementRule) -> String? {

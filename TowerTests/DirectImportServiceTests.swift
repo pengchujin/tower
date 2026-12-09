@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Tower
 
@@ -425,6 +426,113 @@ final class DirectImportServiceTests: XCTestCase {
             first.configurationURL.path,
             "/\(configuration.profileName)/\(token)/\(configuration.fileName)"
         )
+    }
+}
+
+// MARK: - Audit 四.1, 四 中优先级, Mac port fallback
+extension DirectImportServiceTests {
+    private func nodeFixture(_ content: String = "Node = ss, node.example, 443") -> GeneratedConfiguration {
+        GeneratedConfiguration(target: .surge, content: content, supportedNodeCount: 1, skippedNodeCount: 0,
+                               ruleCount: 0, contentMode: .nodesOnly, fileExtensionOverride: "txt")
+    }
+
+    /// UIKit requires `endBackgroundTask` before the expiration handler
+    /// returns; the old handler only scheduled `stop()` in a new Task.
+    @MainActor
+    func testBackgroundExpirationEndsTheTaskBeforeTheHandlerReturns() async throws {
+        var expiration: (@MainActor @Sendable () -> Void)?
+        var ended: [UIBackgroundTaskIdentifier] = []
+        let service = DirectImportService(
+            holdsBackgroundAssertion: true,
+            notificationCenter: NotificationCenter(),
+            beginBackgroundTask: { handler in
+                expiration = handler
+                return UIBackgroundTaskIdentifier(rawValue: 42)
+            },
+            endBackgroundTask: { ended.append($0) }
+        )
+        defer { service.stop() }
+        _ = try await service.prepareNodeSubscriptionURL(nodeFixture())
+        XCTAssertTrue(service.isServing)
+        XCTAssertTrue(service.holdsBackgroundTask)
+
+        try XCTUnwrap(expiration)()
+        // No suspension point between the handler and these checks.
+        XCTAssertEqual(ended, [UIBackgroundTaskIdentifier(rawValue: 42)])
+        XCTAssertFalse(service.holdsBackgroundTask)
+        XCTAssertFalse(service.isServing)
+    }
+
+    @MainActor
+    func testForegroundReleasesTheAssertionAndLeavingAgainRetakesIt() async throws {
+        var begun = 0
+        var ended = 0
+        let center = NotificationCenter()
+        let service = DirectImportService(
+            holdsBackgroundAssertion: true,
+            notificationCenter: center,
+            beginBackgroundTask: { _ in
+                begun += 1
+                return UIBackgroundTaskIdentifier(rawValue: begun)
+            },
+            endBackgroundTask: { _ in ended += 1 }
+        )
+        defer { service.stop() }
+        let url = try await service.prepareNodeSubscriptionURL(nodeFixture("Kept = ss, kept.example, 443"))
+        XCTAssertEqual(begun, 1)
+
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertEqual(ended, 1)
+        XCTAssertFalse(service.holdsBackgroundTask)
+        XCTAssertTrue(service.isServing, "returning to the foreground keeps the 3-minute server")
+
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        XCTAssertEqual(begun, 2)
+        XCTAssertTrue(service.holdsBackgroundTask)
+        let (data, _) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "Kept = ss, kept.example, 443")
+
+        service.stop()
+        XCTAssertEqual(ended, 2)
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        XCTAssertEqual(begun, 2, "nothing to keep alive once the server is gone")
+    }
+
+    /// Another process holding 65172 used to fail the import outright.
+    func testLoopbackServerFallsBackWhenItsPortIsTaken() async throws {
+        let configuration = GeneratedConfiguration(target: .surge, content: "# fallback", supportedNodeCount: 1,
+                                                   skippedNodeCount: 0, ruleCount: 0)
+        let port = UInt16.random(in: 50_000...59_000)
+        let holder = LocalConfigurationServer(configuration: configuration, token: "holder-token-0000000000000",
+                                              preferredPort: port)
+        let holderURL = try await holder.start()
+        defer { holder.stop() }
+        XCTAssertEqual(holderURL.port, Int(port))
+
+        let server = LocalConfigurationServer(configuration: configuration, token: "second-token-0000000000000",
+                                              preferredPort: port)
+        let url = try await server.start()
+        defer { server.stop() }
+        XCTAssertNotEqual(url.port, Int(port))
+        XCTAssertEqual(url, server.configurationURL)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "# fallback")
+    }
+
+    func testShadowrocketNodeImportEncodesTheRemark() throws {
+        let url = try ClientImportURLBuilder.make(target: .shadowrocket, configurationURL: localURL,
+                                                  displayName: "塔台 #1", contentMode: .nodesOnly)
+        XCTAssertEqual(url.fragment(percentEncoded: true), "%E5%A1%94%E5%8F%B0%20%231")
+        XCTAssertEqual(url.fragment(percentEncoded: false), "塔台 #1")
+    }
+
+    /// `,` and `=` would split Quantumult X's `server_remote` line.
+    func testQuanXNodeImportKeepsTheResourceLineIntact() throws {
+        let url = try ClientImportURLBuilder.make(target: .quanx, configurationURL: localURL,
+                                                  displayName: "A,B=C", contentMode: .nodesOnly)
+        let line = try XCTUnwrap(decodedQuanXResource(url)["server_remote"]?.first)
+        XCTAssertEqual(line, "\(localURL.absoluteString), tag=A B C, as-policy=static")
     }
 }
 

@@ -751,3 +751,186 @@ final class RuleSchemeTests: XCTestCase {
         try parser.parse(text: sample, id: "test", name: "测试方案", summary: "摘要")
     }
 }
+
+// MARK: - Audit 二.8–10 and 规则方案导入语法
+extension RuleSchemeTests {
+    private func clashTemplate(_ groupsAndRules: String) -> String {
+        "proxy-groups:\n" + groupsAndRules
+    }
+
+    func testSanitizerDropsWireGuardQuantumultAndLoonCredentialSections() throws {
+        let source = """
+        [General]
+        loglevel = notify
+        [Proxy]
+        Node = ss, a.example, 443, password=proxy-secret
+        [WireGuard home]
+        private-key = wg-private-key
+        peer = (public-key = pk, preshared-key = wg-preshared, endpoint = a.example:51820)
+        [server_local]
+        shadowsocks=b.example:443, method=aes-128-gcm, password=quanx-secret, tag=B
+        [server_remote]
+        https://airport.example/sub?token=quanx-token, tag=Airport
+        [Remote Proxy]
+        Airport = https://airport.example/sub?token=loon-token
+        [Proxy Group]
+        Proxy = select, policy-path=https://airport.example/sub?token=surge-token, update-interval=0
+        [Rule]
+        FINAL,Proxy
+        """
+        let stored = try XCTUnwrap(RuleSchemeSourceSanitizer.persistableText(source))
+        for secret in ["proxy-secret", "wg-private-key", "wg-preshared", "quanx-secret", "quanx-token", "loon-token", "surge-token"] {
+            XCTAssertFalse(stored.contains(secret), "\(secret) persisted:\n\(stored)")
+        }
+        XCTAssertTrue(stored.contains("[Proxy Group]"))
+        XCTAssertTrue(stored.contains("policy-path=\(RuleSchemeSourceSanitizer.redactedPolicyPath)"))
+        XCTAssertTrue(stored.contains("update-interval=0"))
+        XCTAssertTrue(stored.contains("FINAL,Proxy"))
+
+        // The placeholder keeps what the parser reads from policy-path.
+        let reparsed = try parser.parse(text: stored, id: "reparsed", name: "R", summary: "")
+        XCTAssertEqual(reparsed.groups.first?.members, [.nodePattern(".*")])
+    }
+
+    func testSanitizerSeesProxiesBehindAUTF8BOM() throws {
+        let source = "\u{FEFF}proxies:\n  - {name: A, type: ss, server: a.example, port: 443, password: bom-secret}\n"
+            + "proxy-groups:\n  - {name: P, type: select, proxies: [DIRECT]}\nrules:\n  - MATCH,P\n"
+        let stored = try XCTUnwrap(RuleSchemeSourceSanitizer.persistableText(source))
+        XCTAssertFalse(stored.contains("bom-secret"))
+        XCTAssertTrue(stored.hasPrefix("proxy-groups:"))
+    }
+
+    func testBOMDoesNotHideTheConfigurationFormat() throws {
+        let yaml = "\u{FEFF}proxy-groups:\n  - {name: P, type: select, proxies: [DIRECT]}\nrules:\n  - MATCH,P\n"
+        XCTAssertEqual(try parser.parse(text: yaml, id: "bom", name: "B", summary: "").groups.map(\.name), ["P"])
+        let data = Data([0xEF, 0xBB, 0xBF]) + Data("[Proxy Group]\nP = select, DIRECT\n[Rule]\nFINAL,P\n".utf8)
+        XCTAssertEqual(try parser.parse(data: data, id: "bom-ini", name: "B", summary: "").groups.map(\.name), ["P"])
+        XCTAssertEqual(RuleSchemeImportService.ruleListText(Data([0xEF, 0xBB, 0xBF]) + Data("DOMAIN,a.example".utf8)),
+                       "DOMAIN,a.example")
+        XCTAssertEqual(RuleSchemeRepository.sanitizedLines(from: "\u{FEFF}payload:\n  - 'DOMAIN,a.example'\n"),
+                       ["DOMAIN,a.example"])
+    }
+
+    func testYAMLDoubleQuotedStringsUseYAMLEscapes() throws {
+        XCTAssertEqual(try SchemeYAMLReader.doubleQuoted(#""\U0001F1ED\U0001F1F0 香港""#), "🇭🇰 香港")
+        XCTAssertEqual(try SchemeYAMLReader.doubleQuoted(#""\x41é\_\/\"""#), "Aé\u{A0}/\"")
+        XCTAssertEqual(try SchemeYAMLReader.doubleQuoted(#""🇭🇰""#), "🇭🇰")
+        XCTAssertThrowsError(try SchemeYAMLReader.doubleQuoted(#""\q""#))
+        XCTAssertThrowsError(try SchemeYAMLReader.doubleQuoted(#""a"b""#))
+
+        let scheme = try parser.parse(text: clashTemplate(#"""
+          - {name: "\U0001F1ED\U0001F1F0 香港", type: select, proxies: [DIRECT]}
+        rules:
+          - "MATCH,\U0001F1ED\U0001F1F0 香港"
+        """#), id: "escapes", name: "E", summary: "")
+        XCTAssertEqual(scheme.groups.first?.name, "🇭🇰 香港")
+        XCTAssertEqual(scheme.rulesets.last?.groupName, "🇭🇰 香港")
+    }
+
+    func testYAMLBlockScalarsAndRegexBracketsInPlainScalars() throws {
+        let scheme = try parser.parse(text: clashTemplate(#"""
+          - name: 香港
+            type: select
+            include-all: true
+            filter: (?i)港|\]HK
+          - name: Proxy
+            type: select
+            proxies: [香港, DIRECT]
+        script:
+          code: |
+            def main(ctx, metadata):
+              # not a YAML comment [
+              return "DIRECT" if metadata["dst_ip"] else "Proxy"
+          shortcuts:
+            quic: >-
+              network == 'udp'
+              and dst_port == 443
+        rules:
+          - MATCH,Proxy
+        """#), id: "blocks", name: "B", summary: "")
+        XCTAssertEqual(scheme.groups.map(\.name), ["香港", "Proxy"])
+        XCTAssertTrue(scheme.groups[0].members.contains(.nodePattern(#"(?i)港|\]HK"#)))
+
+        var reader = SchemeYAMLReader("literal: |\n  a\n   b\n\n  c\nfolded: >\n  x\n  y\n\n  z\nkept: |+\n  k\n\nnext: 1\n")
+        let object = try XCTUnwrap(try reader.read() as? [String: Any])
+        XCTAssertEqual(object["literal"] as? String, "a\n b\n\nc\n")
+        XCTAssertEqual(object["folded"] as? String, "x y\nz\n")
+        XCTAssertEqual(object["kept"] as? String, "k\n\n")
+        XCTAssertEqual(object["next"] as? Int, 1)
+    }
+
+    func testYAMLPayloadFallbackNeverReturnsRawYAML() {
+        // Tab indentation is outside the structured reader; the list itself is fine.
+        let lines = RuleSchemeRepository.sanitizedLines(from: """
+        # comment
+        payload:
+        \t- 'DOMAIN,a.example'
+        \t- "DOMAIN-SUFFIX,b.example" # trailing
+        \t- DOMAIN-KEYWORD,c # note
+        """)
+        XCTAssertEqual(lines, ["DOMAIN,a.example", "DOMAIN-SUFFIX,b.example", "DOMAIN-KEYWORD,c"])
+        XCTAssertEqual(RuleSchemeRepository.sanitizedLines(from: "payload:\n  - 13335\n  - 'IP-ASN,1'\n"), ["13335", "IP-ASN,1"])
+    }
+
+    func testSurgeIncludeAllProxiesAcceptsSpacesAroundTheEqualsSign() throws {
+        let scheme = try parser.parse(text: """
+        [Proxy Group]
+        All = select, include-all-proxies = true
+        Proxy = select, All, DIRECT
+        [Rule]
+        FINAL,Proxy
+        """, id: "spaced", name: "S", summary: "")
+        XCTAssertEqual(scheme.groups.first { $0.name == "All" }?.members, [.nodePattern(".*")])
+    }
+
+    func testClashIncludeAllProvidersUsesTowerNodes() throws {
+        let scheme = try parser.parse(text: clashTemplate("""
+          - {name: Auto, type: url-test, include-all-providers: true, filter: "日本"}
+          - {name: Proxy, type: select, proxies: [Auto, DIRECT]}
+        rules:
+          - MATCH,Proxy
+        """), id: "providers", name: "P", summary: "", useSelectedNodes: true)
+        let auto = try XCTUnwrap(scheme.groups.first { $0.name == "Auto" })
+        XCTAssertEqual(auto.members, [.nodePattern("日本")])
+        XCTAssertNil(auto.parameters?["include-all-providers"])
+    }
+
+    func testClashDNSListsAtAnyIndentationAndInline() throws {
+        func dns(_ block: String) throws -> RuleSchemeNetworkSettings? {
+            try parser.parse(text: "dns:\n" + block + "\n" + clashTemplate("""
+              - {name: P, type: select, proxies: [DIRECT]}
+            rules:
+              - MATCH,P
+            """), id: "dns", name: "D", summary: "").networkSettings
+        }
+        let sameIndent = try dns("  enable: true\n  default-nameserver:\n  - 223.5.5.5\n  nameserver:\n  - https://dns.alidns.com/dns-query # domestic\n  fallback:\n  - tls://8.8.4.4")
+        XCTAssertEqual(sameIndent?.dnsServers, ["223.5.5.5"])
+        XCTAssertEqual(sameIndent?.encryptedDNSServers, ["https://dns.alidns.com/dns-query"])
+        XCTAssertEqual(sameIndent?.remoteDNSServers, ["tls://8.8.4.4"])
+
+        let inline = try dns("    default-nameserver: [119.29.29.29, '223.5.5.5']\n    nameserver: [\"https://doh.pub/dns-query\"]\n    nameserver-policy:\n      'geosite:cn': [1.1.1.1]")
+        XCTAssertEqual(inline?.dnsServers, ["119.29.29.29", "223.5.5.5"])
+        XCTAssertEqual(inline?.encryptedDNSServers, ["https://doh.pub/dns-query"])
+    }
+
+    func testIndentedMatchRuleKeepsItsPolicy() throws {
+        let scheme = try parser.parse(text: clashTemplate("""
+          - {name: Proxy, type: select, proxies: [DIRECT]}
+        rules:
+          - '  MATCH,Proxy'
+        """), id: "match", name: "M", summary: "")
+        XCTAssertEqual(scheme.rulesets.last?.groupName, "Proxy")
+        XCTAssertEqual(scheme.rulesets.last?.resource, .inline("FINAL"))
+    }
+
+    func testPolicyInACommentDoesNotSelectQuantumultX() throws {
+        let scheme = try parser.parse(text: """
+        # Converted from a Quantumult X [policy] section
+        [Proxy Group]
+        Proxy = select, DIRECT
+        [Rule]
+        FINAL,Proxy
+        """, id: "comment", name: "C", summary: "")
+        XCTAssertEqual(scheme.groups.first?.sourceFormat, "surge")
+    }
+}

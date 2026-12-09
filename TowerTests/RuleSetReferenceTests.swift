@@ -113,13 +113,13 @@ final class RuleSetReferenceTests: XCTestCase {
 
     func testIPSetsCarryNoResolveTheWaySingleRulesWould() throws {
         let scheme = try scheme(adding: library(["IP-CIDR,198.51.100.0/24", "IP-CIDR,192.0.2.0/24"], group: "🎯 全球直连"))
-        // mihomo keeps an IP rule resolving unless the source said otherwise.
-        XCTAssertTrue(generate(scheme, .clashMi).contains("  - RULE-SET,tower-local-1,🎯 全球直连\n"))
-        // Surge writes no-resolve on every IP rule.
+        // CLAUDE.md #25: every compiled target writes no-resolve on IP rules,
+        // so an IP set carries it whatever the source lines said.
+        XCTAssertTrue(generate(scheme, .clashMi).contains("  - RULE-SET,tower-local-1,🎯 全球直连,no-resolve\n"))
         XCTAssertTrue(generate(scheme, .surge).contains("RULE-SET,tower-local-1,全球直连,no-resolve\n"))
 
         let mixed = try self.scheme(adding: library(["IP-CIDR,198.51.100.0/24", "IP-CIDR,192.0.2.0/24,no-resolve"], group: "🎯 全球直连"))
-        XCTAssertFalse(generate(mixed, .clashMi).contains("tower-local-"), "one rule each side is no set")
+        XCTAssertTrue(generate(mixed, .clashMi).contains("  - RULE-SET,tower-local-1,🎯 全球直连,no-resolve\n"), "the source flag no longer splits the set")
         XCTAssertTrue(generate(mixed, .surge).contains("[Ruleset tower-local-1]\nIP-CIDR,198.51.100.0/24\nIP-CIDR,192.0.2.0/24\n"))
     }
 
