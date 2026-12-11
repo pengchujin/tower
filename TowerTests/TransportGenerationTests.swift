@@ -78,20 +78,82 @@ final class TransportGenerationTests: XCTestCase {
     }
 
     func testUnsupportedGRPCIsSkippedInsteadOfDegradedToTCP() {
-        for target in [ClientTarget.loon, .quanx] {
-            let result = generate(target, transport: "grpc", path: "tower.Telemetry")
-            XCTAssertEqual(result.supportedNodeCount, 0, "\(target.name) 不应降级 gRPC")
-            XCTAssertEqual(result.skippedNodeCount, 1)
-        }
+        let quanX = generate(.quanx, transport: "grpc", path: "tower.Telemetry")
+        XCTAssertEqual(quanX.supportedNodeCount, 0, "Quantumult X 不应降级 gRPC")
+        XCTAssertEqual(quanX.skippedNodeCount, 1)
         // Surge 6 writes VLESS gRPC + TLS as `grpc=true`, never plain TCP.
         let surge = generate(.surge, transport: "grpc", path: "tower.Telemetry")
         XCTAssertEqual(surge.supportedNodeCount, 1)
         XCTAssertTrue(surge.content.contains("grpc=true, grpc-service-name=tower.Telemetry"), surge.content)
 
-        for target in [ClientTarget.clash, .clashMi, .karing, .shadowrocket, .hiddify, .egern, .singBox] {
+        for target in [ClientTarget.clash, .clashMi, .karing, .shadowrocket, .hiddify, .egern, .singBox, .loon] {
             let result = generate(target, transport: "grpc", path: "tower.Telemetry")
             XCTAssertEqual(result.supportedNodeCount, 1, "\(target.name) 应保留 gRPC")
         }
+    }
+
+    /// Loon 3.5.4 gRPC, nsloon.app/docs/Node/#grpc.
+    func testLoonWritesGRPCServiceNameAndAuthority() throws {
+        let vless = try loonLine(ProxyNode(
+            kind: .vless, name: "VLESS gRPC", server: "1.2.3.4", port: 443, uuid: uuid,
+            transport: "grpc", tls: true, sni: "edge.example.com",
+            hostHeader: "authority.example.com", path: "/edge/Bridge|BridgeMulti",
+            rawURI: "vless://grpc"
+        ))
+        XCTAssertTrue(vless.contains("transport=grpc"), vless)
+        XCTAssertTrue(vless.contains("grpc-service-name=\"/edge/Bridge|BridgeMulti\""), vless)
+        XCTAssertTrue(vless.contains("host=authority.example.com"), vless)
+        XCTAssertTrue(vless.contains("over-tls=true"), vless)
+        XCTAssertFalse(vless.contains("path="), vless)
+
+        // h2c VMess: Loon needs over-tls=false spelled out.
+        let vmess = try loonLine(ProxyNode(
+            kind: .vmess, name: "VMess gRPC", server: "1.2.3.4", port: 8080, cipher: "auto", uuid: uuid,
+            transport: "grpc", tls: false, path: "vmess-grpc", alterID: 0,
+            rawURI: "vmess://grpc"
+        ))
+        XCTAssertTrue(vmess.contains("transport=grpc"), vmess)
+        XCTAssertTrue(vmess.contains("grpc-service-name=\"vmess-grpc\""), vmess)
+        XCTAssertTrue(vmess.contains("over-tls=false"), vmess)
+
+        let trojan = try loonLine(ProxyNode(
+            kind: .trojan, name: "Trojan gRPC", server: "1.2.3.4", port: 443,
+            password: "secret", transport: "grpc", tls: true, sni: "edge.example.com",
+            path: "trojan-grpc", alpn: "h2,http/1.1", rawURI: "trojan://grpc"
+        ))
+        XCTAssertTrue(trojan.contains("transport=grpc"), trojan)
+        XCTAssertTrue(trojan.contains("grpc-service-name=\"trojan-grpc\""), trojan)
+        XCTAssertFalse(trojan.contains("path="), trojan)
+        XCTAssertFalse(trojan.contains("alpn="), "gRPC 只认单值 h2：\(trojan)")
+        XCTAssertFalse(trojan.contains("over-tls=false"), trojan)
+    }
+
+    func testLoonGRPCKeepsRealityAndSkipsVision() throws {
+        let reality = try loonLine(ProxyNode(
+            kind: .vless, name: "REALITY gRPC", server: "1.2.3.4", port: 443, uuid: uuid,
+            transport: "grpc", tls: true, sni: "www.example.com", path: "grpc",
+            realityPublicKey: "pbk", realityShortID: "ab", rawURI: "vless://reality-grpc"
+        ))
+        XCTAssertTrue(reality.contains("transport=grpc"), reality)
+        XCTAssertTrue(reality.contains("public-key=\"pbk\""), reality)
+        XCTAssertTrue(reality.contains("over-tls=true"), reality)
+        XCTAssertTrue(reality.contains("sni=www.example.com"), reality)
+
+        // Vision over gRPC needs VLESS Encryption in Loon.
+        let vision = ProxyNode(
+            kind: .vless, name: "Vision gRPC", server: "1.2.3.4", port: 443, uuid: uuid,
+            transport: "grpc", tls: true, sni: "www.example.com", path: "grpc",
+            flow: "xtls-rprx-vision", rawURI: "vless://vision-grpc"
+        )
+        let result = generator.generate(nodes: [vision], preset: RulePreset.builtIns[0], target: .loon)
+        XCTAssertEqual(result.supportedNodeCount, 0)
+        XCTAssertEqual(result.skippedNodeCount, 1)
+    }
+
+    private func loonLine(_ node: ProxyNode) throws -> String {
+        let result = generator.generate(nodes: [node], preset: RulePreset.builtIns[0], target: .loon)
+        XCTAssertEqual(result.supportedNodeCount, 1, result.content)
+        return try XCTUnwrap(result.content.split(separator: "\n").map(String.init).first { $0.hasPrefix("\(node.name) = ") })
     }
 
     func testXHTTPIsOnlyWrittenWhereTheClientCanExpressIt() {

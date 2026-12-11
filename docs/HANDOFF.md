@@ -39,6 +39,14 @@
 - Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.33-80](https://github.com/pengchujin/tower/releases/tag/v1.0.33-80)（tag 指向 `7b24f37`）已公开并设为 Latest，回下载 SHA-256 一致：`ead0aacf956c8389a8b81160c691c0dbaea4d2d3eeab9953b46f3f6881213715`。
 - README 下载入口改为 v1.0.33-80；Homebrew cask 更新为 1.0.33,80（tap `08eb70b`），`brew style` / `brew audit` 通过，`brew reinstall --cask` 后 1.0.33（80）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
+## 未发布：Loon 3.5.4 放开 gRPC（2026-12-11）
+
+- 依据：Loon 3.5.4 正式版（App Store 2026-12-10）和官方 [节点文档 gRPC 一节](https://nsloon.app/docs/Node/#grpc)：VMess / VLESS / Trojan 都可 `transport=grpc`，服务名写 `grpc-service-name`，`host` 是 HTTP/2 `:authority`，TLS、REALITY、h2c（`over-tls=false`）都支持。
+- `canExpressTransport` 的 `.loon` 分支放开 gRPC；带 `flow` 的 VLESS gRPC 仍跳过计数（Loon 要求 Vision over gRPC 同时开 VLESS Encryption，塔台还没给 Loon 写 Encryption）。
+- `loonNode`：gRPC 写 `grpc-service-name="<原值>"`（前导 `/` 的自定义路径原样保留）和 `host=`，不写 `path=`；Trojan h2c 显式写 `over-tls=false`，`alpn` 只在单值 `h2` 时写（Loon 文档：gRPC 只认 `h2`）。`grpc-mode` / `grpc-mux-max-streams` 没有建模，按 Loon 默认 gun、单流。非 REALITY 的 TLS 名仍写 `tls-name`，与 WS 一致（是否改 `sni` 见 TODO「等用户决定」）。
+- 测试：`TransportGenerationTests` 新增 Loon gRPC 行形状、REALITY、Vision 跳过；Transport / ProtocolAudit / NodeExportParity / ConfigurationGenerator 共 100 项通过。真机（2026-12-11，Loon 3.5.4）：VMess TLS、VLESS REALITY、Trojan TLS、VLESS TLS（sing-box 服务端）、带 authority 的 VLESS、VMess h2c 六个 gRPC 节点测速通过，Vision gRPC 在导出时跳过。
+- `Scripts/install_device.zsh`：`set -e` 会传进找团队的命令替换，本机有缺 `get-task-allow` / `ProvisionedDevices` 的描述文件（如 App Store 那份）时整个扫描提前退出，报「没有找到唯一的塔台开发团队」。三处 `PlistBuddy` 读取加 `|| true`。
+
 ## 未发布：QuanX 显式开启证书校验（2026-12-08）
 
 - 依据：官方 [sample.conf](https://raw.githubusercontent.com/crossutility/Quantumult-X/master/sample.conf)（v1.9.0 build 973）写明 `tls-verification` 是证书校验总开关，**省略即 false**，此时 `tls-cert-sha256` / `tls-pubkey-sha256` 也被忽略。

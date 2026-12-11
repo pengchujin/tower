@@ -21,9 +21,11 @@ tower_team_ids="$(
     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
     "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision; do
     security cms -D -i "$tower_profile" >"$tower_profile_plist" 2>/dev/null || continue
-    tower_app_id="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$tower_profile_plist" 2>/dev/null)"
-    tower_debug="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$tower_profile_plist" 2>/dev/null)"
-    tower_device="$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices:0' "$tower_profile_plist" 2>/dev/null)"
+    # `set -e` reaches this subshell: a profile missing one of these keys
+    # (App Store, other apps) must be skipped, not end the whole scan.
+    tower_app_id="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$tower_profile_plist" 2>/dev/null || true)"
+    tower_debug="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$tower_profile_plist" 2>/dev/null || true)"
+    tower_device="$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices:0' "$tower_profile_plist" 2>/dev/null || true)"
     if [[ "$tower_app_id" == *.com.jzb.tower && "$tower_debug" == true && -n "$tower_device" ]]; then
       /usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$tower_profile_plist"
     fi

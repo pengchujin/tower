@@ -1384,6 +1384,10 @@ struct ConfigurationGenerator {
             return ["ws", "http", "h2", "grpc", "httpupgrade", "xhttp"].contains(transport)
                 && (transport != "xhttp" || node.kind == .vless)
         case .loon:
+            // gRPC for VMess / VLESS / Trojan: Loon 3.5.4 (App Store
+            // 2026-12-10), nsloon.app/docs/Node/#grpc. XTLS Vision over gRPC
+            // needs VLESS Encryption, which Tower does not write for Loon.
+            if transport == "grpc" { return node.flow?.isEmpty ?? true }
             // Loon reads a Trojan `transport=http` as WebSocket, so only ws is real.
             if node.kind == .trojan { return transport == "ws" }
             return ["ws", "http"].contains(transport)
@@ -3805,9 +3809,17 @@ struct ConfigurationGenerator {
         case .trojan:
             values = ["trojan", node.server, "\(node.port)", loonQuoted(node.password ?? "")]
             appendValue(node.transport, key: "transport", to: &values)
-            appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
-            appendValue(node.hostHeader, key: "host", to: &values)
-            appendQuotedALPN(node, to: &values)
+            if node.isGRPCTransport {
+                appendLoonGRPC(node, to: &values)
+                // Loon's Trojan defaults to TLS; h2c must say so explicitly.
+                if !node.tls && !node.usesReality { values.append("over-tls=false") }
+                // gRPC is always HTTP/2: Loon honours only a lone `h2`.
+                if ALPNList.values(node.alpn) == ["h2"] { values.append("alpn=h2") }
+            } else {
+                appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
+                appendValue(node.hostHeader, key: "host", to: &values)
+                appendQuotedALPN(node, to: &values)
+            }
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
             appendValue(node.sni, key: "tls-name", to: &values)
             values.append("udp=true")
@@ -3916,6 +3928,18 @@ struct ConfigurationGenerator {
         }
     }
 
+    /// Loon 3.5.4 gRPC (nsloon.app/docs/Node/#grpc). The service name is kept
+    /// verbatim: like Xray, Loon reads a leading `/` as a custom method path
+    /// and a bare name as `/<name>/Tun`. `host` is the HTTP/2 `:authority`;
+    /// left out, Loon falls back to `sni`, then the server. `grpc-mode` stays
+    /// at Loon's default `gun`, as Tower does not store a multi mode.
+    private func appendLoonGRPC(_ node: ProxyNode, to values: inout [String]) {
+        if let service = node.path, !service.isEmpty {
+            values.append("grpc-service-name=\(loonQuoted(service))")
+        }
+        appendValue(node.hostHeader, key: "host", to: &values)
+    }
+
     private func appendLoonTransportAndTLS(_ node: ProxyNode, to values: inout [String]) {
         if node.usesReality {
             values.append("public-key=\"\(confValue(node.realityPublicKey ?? ""))\"")
@@ -3923,8 +3947,12 @@ struct ConfigurationGenerator {
             appendValue(loonTLSProfile(node), key: "tls-profile", to: &values)
         }
         if let flow = node.flow, !flow.isEmpty { values.append("flow=\(confValue(flow))") }
-        appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
-        appendValue(node.exportableTransportHost, key: "host", to: &values)
+        if node.isGRPCTransport {
+            appendLoonGRPC(node, to: &values)
+        } else {
+            appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
+            appendValue(node.exportableTransportHost, key: "host", to: &values)
+        }
         // Loon's Reality examples (nsloon.app/docs/Node) are TLS with `sni`,
         // as the Trojan / AnyTLS branch already writes. A node whose stored
         // TLS flag is false still needs `over-tls=true` for Reality.
@@ -6151,4 +6179,8 @@ extension ConfigurationGenerator {
         let accepted: Set<String> = ["auto", "none", "aes-128-gcm", "chacha20-poly1305"]
         return accepted.contains(cipher) ? cipher : "auto"
     }
+}
+
+fileprivate extension ProxyNode {
+    var isGRPCTransport: Bool { transport?.lowercased() == "grpc" }
 }
