@@ -1,5 +1,34 @@
 # 待办与待验证
 
+## 外部审计遗留（2026-12-09）
+
+修复见 HANDOFF「外部审计修复」（`cb7619b`）。
+
+### 待真机验收
+
+- [ ] 局域网订阅：热点、绑定 Wi-Fi、多连接、慢客户端、停止时断开在途连接；外部设备拉取时塔台界面不卡。
+- [ ] 一键导入：前后台来回切换、端口被占用时回退、大配置完整传完并正常关闭。
+- [ ] 导出的二维码 PNG（4 模块白边）能扫出；设置页内存二维码；分享中切后台不误删文件；`.complete` 文件保护。
+- [ ] 刷新几份订阅（真机改为边下边计数），流量和到期时间显示正确。
+- [ ] 规则方案完整文本编辑：大文本滚动、行号与代码对齐、光标移动时高亮行号跟随；VoiceOver 读全屏预览；导出页长列表滚动；「目前会走…」出现时机。
+- [ ] 编辑自建节点只改名字后保存，节点照常可用。
+
+### 等用户决定
+
+- [x] Loon 非 Reality 的 TLS 节点也从 `tls-name` 改用 `sni`（2026-12-11，见 HANDOFF「mieru、Loon Tailscale、Loon `sni`」）。
+- [ ] 在线订阅上限保持 16 MB，还是与本地导入统一为 8 MB（`maximumResponseBytes`）。
+
+### 这轮没做
+
+- [ ] 缺陷（漏分派）：sing-box DNS 策略（`action: resolve` 排在代理规则之前、默认 IPv6 与其他客户端不一致、`http_clients.detour` 可能指向 DIRECT、Reality `utls.fingerprint` 未校验）；Egern 忽略 DNS / IPv6 设置并写无效的 `skip_tls_verify` / `udp_relay`；Loon、QuanX 未写用户的加密 DNS，QuanX 关闭 IPv6 时未写 `no-ipv6`。
+- [ ] 文案：一键导入写「请在 3 分钟内切换」，iOS 后台实际约 30 秒（`ExportView.swift`）。
+- [ ] 二维码超过 2,331 字节时降低纠错等级；添加面板同时粘贴订阅地址和节点链接时丢掉订阅地址；扫码页回前台无条件重启。
+- [ ] 编辑器设了不折行但长行仍会折，折出的每段重复显示行号（改动前就有）。
+- [ ] 新导入格式：完整 Surge / Loon `[Proxy]` 全协议、sing-box JSON 节点与规则、QuanX `[server_local]`、SIP008、Base64 包裹的 YAML / INI、YAML 锚点和多行 flow；`containsNodeScheme` 补 `hy://`；`profile-update-interval`。
+- [ ] 新导入方式：`tower://` Scheme、「用塔台打开」与从文件导入、相册扫码、iPad / Mac 拖拽；局域网 `Profile-Title` / `ETag`；配置预览搜索与段落跳转；切网后更新局域网地址；Mac App Nap、复制订阅回退到回环、导入失败提示。
+- [ ] 新协议字段：pqv、ech、uot、smux、dialer-proxy、packet-encoding、port-hopping-interval，Hysteria 2 带宽导出，naive（mieru 已于 2026-12-11 做）。
+- [ ] 架构与性能：从 `AppModel` 拆出 `NodeDiagnosticsStore` 和后台 `PersistenceWriter`（写盘仍在主线程）、`probeRule` 移到后台、`ClientPicker` / `ClientFilterView` 滚动 PreferenceKey、`NodeSelection` 索引、内存警告与 `ConfigurationCache` 上限、`NodeLatencyService` 队列与取消、`CloudSyncStore` 协同、`CardSwipeRow` 双份渲染、生成器重复计算、编辑器初始化的全文正则。
+
 ## App Store 搜索元数据（2026-11-16）
 
 成稿在 [APP-STORE](APP-STORE.md#搜索字段)。2026-11-16 iOS / Mac 1.0.31 都在等审核，只能改宣传文本：已把 1.0.30 和 1.0.31 两端的简体宣传文本换成新稿，回读一致。用户决定其余字段等审核结束再改。

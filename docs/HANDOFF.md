@@ -18,7 +18,7 @@
 
 - 只递增构建号，修 81 的 TestFlight 反馈「ShadowTLS 的 Snell 节点，shadow 的 password 没有带上」：81 之前粘贴保存的本地 Snell 节点启动时按原始行补回 ShadowTLS；编辑节点（含 SS + ShadowTLS）不再丢掉 ShadowTLS；Clash 订阅 Snell 的 `plugin: shadow-tls` 被解析，其他插件跳过。修复提交 `839ec7e`，完整 TowerTests 1440 项通过。
 - 发布提交 `afcc4b0`，ACL4SSR 仍是上游最新 `a7bdd9c`。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（82），Mac 为 arm64 / x86_64。两端上传后 Apple 处理为 VALID，已加入外部组「测试」并提交 Beta 审核。私有归档与日志在 `~/Builds/Tower-1.0.34-82/`。这次没有做 Mac 直接分发（DMG / GitHub Release / Homebrew 仍是 81），也没有提交 App Store 审核。
-- 已知未处理：完整 Surge 配置订阅的 `[Proxy]` 段只认 SS 和 MASQUE 行，Snell 行整条被拒绝。
+- 已知未处理：完整 Surge 配置订阅的 `[Proxy]` 段只认 SS 和 MASQUE 行，Snell 行整条被拒绝。（2026-12-09 已修：`[Proxy]` 接入 `parseSnellLine`，见「外部审计修复」。）
 
 ## 1.0.34（81）TestFlight 与 Mac 分发（2026-11-23）
 
@@ -70,6 +70,35 @@
 - `loonNode`：gRPC 写 `grpc-service-name="<原值>"`（前导 `/` 的自定义路径原样保留）和 `host=`，不写 `path=`；Trojan 不写 `over-tls`（塔台的 Trojan 一律 TLS，旧存储节点的 `tls: false` 不可信），`alpn` 只在单值 `h2` 时写（Loon 文档：gRPC 只认 `h2`）。`grpc-mode` / `grpc-mux-max-streams` 没有建模，按 Loon 默认 gun、单流。非 REALITY 的 TLS 名仍写 `tls-name`，与 WS 一致（是否改 `sni` 见 TODO「等用户决定」）。
 - 测试：`TransportGenerationTests` 新增 Loon gRPC 行形状、REALITY、Vision 跳过；Transport / ProtocolAudit / NodeExportParity / ConfigurationGenerator 共 100 项通过。真机（2026-12-11，Loon 3.5.4）：VMess TLS、VLESS REALITY、Trojan TLS、VLESS TLS（sing-box 服务端）、带 authority 的 VLESS、VMess h2c 六个 gRPC 节点测速通过，Vision gRPC 在导出时跳过。
 - `Scripts/install_device.zsh`：`set -e` 会传进找团队的命令替换，本机有缺 `get-task-allow` / `ProvisionedDevices` 的描述文件（如 App Store 那份）时整个扫描提前退出，报「没有找到唯一的塔台开发团队」。三处 `PlistBuddy` 读取加 `|| true`。
+
+## 未发布：外部审计修复（2026-12-09）
+
+- 来源：外部审计报告（基线 `a618027`）。每条先对照代码复现，属实才修，修复都带回归测试。提交 `cb7619b`，遗留项记在 TODO「外部审计遗留」。
+- **订阅导入**（`SubscriptionParser` / `LocalNodeImport` / `SourceInputDetector`）：
+  - 一行有两个及以上 `://` 才按空白拆分：未编码空格的备注、IPv6 Snell、带冒号指纹的 MASQUE、带空格的 `STATUS=` 行不再丢失或截断。
+  - Clash 块状 `obfs-opts` 带前缀解析（Snell 不再被拒）；`https` / hysteria / hysteria2 / tuic / anytls 默认 TLS；读取 AnyTLS 三个会话参数和 TrustTunnel `client-random-auth-key`（非法时拒绝并计入跳过）。
+  - Trojan / AnyTLS / Hysteria / Hy2 的 `user:pass` 整段作密码；旧 VMess `tls-verification` 极性改正。
+  - 编辑本地节点保留表单不显示的字段：端口跳跃、VLESS encryption、XHTTP mode、v2ray-plugin、非 REALITY uTLS 指纹、SSH 密钥相关、UDP 开关、hosts 来源。
+  - Surge `[Proxy]` 读 Snell，`direct` / `reject` 不计入跳过；订阅响应体上限 16 MB（边下边计数）。
+  - 行内 `# 注释`、名称中的 `+`、SS 末尾 `/` 与 `Plugin=` 大小写、v2rayN VMess JSON 字段、WARP Base64 `reserved`、`filename*=`、无 padding / URL-safe Profile-Title、毫秒 `expire`、带 Basic Auth 的订阅地址。
+- **配置导出**（`ConfigurationGenerator` 等）：
+  - Clash 规则行和 `MATCH` 在会被 YAML 截断时加引号；mihomo 系写 `dns.ipv6`；VMess / VLESS + TLS 写 `alpn`；分享链接 VLESS + 普通 TLS 保留 `flow`。
+  - Hiddify 的 WireGuard 改写 `endpoints`（hiddify-core 4.0.4 起支持）；`block` 出站保留（1.14.2 仍接受）。
+  - IP-CIDR / IP-CIDR6 / IP-ASN / GEOIP 在所有编译型客户端自动加 `no-resolve`（带 `src` 的除外，mihomo 结尾 GEOIP 例外不变）；`src` 只放行给 Surge 系和 mihomo 系。
+  - QuanX：simple-obfs TLS 写 `obfs=tls`，Reality 不依赖 `node.tls`，正则里的字面逗号写 `\x2C`（量词 `{1,3}` 无法转义）。
+  - 端口跳跃分隔符按客户端；WireGuard 地址去掉 `/32`，Loon 纯 IPv6 不写空 `interface-ip`；Surfboard 按手册限制组类型、规则类型和内置策略，不写内联 `[Ruleset]` 和图标。
+  - mihomo GUI 组参数按各自文档放行；Loon / Surge 多值 alpn 加引号；Loon Reality 用 `sni`；Surge TrustTunnel 写证书指纹；Surge Snell 按版本限制 obfs；`yaml()` 转义控制字符和 U+2028/2029。
+- **传输与规则方案**：
+  - 导入方案脱敏 `[WireGuard*]`、`[server_local]`、`[server_remote]`、`[Remote Proxy]`、`policy-path`、`secret` 等；规则下载去 BOM、不走 HTTP 缓存、配置 8 MB / 规则列表 16 MB 上限；YAML 读取支持完整转义和块标量，`sanitizedLines` 不再回退成原始行。
+  - 规则方案语法：`FINALCH`、注释里的 `[policy]`、Surge 等号两侧空格、`include-all-providers`、各种 DNS 缩进。
+  - 局域网 sing-box 去掉 `supportedKindsOverride`；局域网与回环服务发送完再关闭、读超时可取消、最多 16 个连接、停止时关闭在途连接、配置在后台生成；响应头过滤控制字符，`Content-Type` 跟随扩展名；网卡排序为全序。
+  - 一键导入后台任务在过期回调里同步结束，回前台释放断言；端口被占用时回退。
+  - `TowerExports` / `TowerQRCodes` 在启动、重置时清空，进后台只删 5 分钟以前的；分享面板关闭即删二维码 PNG，局域网二维码只在内存生成；重置时轮换一键导入令牌；导出 PNG 留 4 模块白边。
+  - UA 识别把内嵌内核的 App 排在内核名前，补 SFA/SFI/SFM/SFT 等；`?target=` 不区分大小写；Shadowrocket / QuanX 节点名编码。
+- **性能**：配置编辑器批量高亮、行号只排版可见区域、移动光标复用行表、行数统计不分配数组；规则组详情可见行只算一次，「目前会走…」试算 250 ms 防抖（仍在主线程）；导出页长列表超 40 条用 `LazyVStack`，`filterableKinds` 只算一次。
+- **核实不成立未改**：Tailscale sing-box 规则（同一条里域名与 `ip_cidr` 是 OR）、Surfboard `encrypted-dns-server`（手册正式写法）、BOM（UTF-8 解码已去除）、块状 `xhttp-opts`、Tab 缩进（YAML 规范禁止）、地图手势期间标注规划（已跳过）。
+- **脚本与 UI 测试**：`update_acl4ssr_rules.py` 版本常量改为 `079be51`；过期 UI 用例改为匹配「N 条 · N 个策略组」整段、`ProxyMedia` 关键词换成 `bbcfmt`、适配 iOS 26 弹窗和粘贴模式键盘。
+- 验证：完整 TowerTests XCTest 1554 项（9 跳过）、Swift Testing 106 项通过；此前失败的 9 个 TowerInteraction 用例通过；生成配置经本机 mihomo 1.19.31 / sing-box 1.14.2 检查通过。已覆盖安装到 iPhone 并启动，真机验收见 TODO。
 
 ## 未发布：QuanX 显式开启证书校验（2026-12-08）
 
@@ -334,7 +363,7 @@
   - 曾给 mihomo 系的 rule-provider 加 `proxy:`（以为不设就直连），本机实测后撤回：不设时 mihomo 按配置自己的规则下载，raw.githubusercontent.com 命中 `DOMAIN-KEYWORD,github` 经「🚀 节点选择」出去；固定 `proxy:` 反而绕开用户选择和自动选择。
   - Stash 读用户导入的 domain / ipcidr MRS（Stash 3.1.0 起）；CLAUDE.md 第 25 条同步。
   - Hiddify 4.0（内置 sing-box 1.13.0，已从 App 二进制确认）改用内置 SRS，下载用 `download_detour`（1.13 还没有 `http_client`）。
-  - 「我的规则集」里没有链接的连续规则：Surge 写成 `[Ruleset tower-local-N]`，mihomo 系和 Stash 写成 `type: inline` provider（纯域名用 domain、纯 IP 用 ipcidr，否则 classical）。只收 `TYPE,value`（IP 可带 `no-resolve`）和 ASCII 值；一条规则不成集；分组补充规则仍逐条在最前。mihomo / Stash 的 IP 规则带不带 `no-resolve` 不混在一个集合里（逐条时 mihomo 只保留源写的，Surge 一律加）。最低版本：Surge Mac 5.3.1、mihomo 1.19.1、Stash iOS 3.6 / macOS 4.3。
+  - 「我的规则集」里没有链接的连续规则：Surge 写成 `[Ruleset tower-local-N]`，mihomo 系和 Stash 写成 `type: inline` provider（纯域名用 domain、纯 IP 用 ipcidr，否则 classical）。只收 `TYPE,value`（IP 可带 `no-resolve`）和 ASCII 值；一条规则不成集；分组补充规则仍逐条在最前。mihomo / Stash 的 IP 规则带不带 `no-resolve` 不混在一个集合里（逐条时 mihomo 只保留源写的，Surge 一律加）。2026-12-09 起所有编译型客户端都自动加 `no-resolve`，内联规则集不再按来源行拆分，见「外部审计修复」。最低版本：Surge Mac 5.3.1、mihomo 1.19.1、Stash iOS 3.6 / macOS 4.3。
 - **第二批（需要发布产物）**：更新器为每个内置列表新增 `_loon.list`、`_quanx.list`、`_egern.yaml`、`_singbox_domain.srs`，以及 `Tower_GEOIP_CN_loon.list`、`Tower_GEOIP_CN_quanx.list`、`Tower_catch_all_quanx.list`。
   - Loon / QuanX 先匹配全部本地规则再匹配远程列表，所以方案结尾的 `GEOIP,CN` 和 QuanX 的 DNS 保护兜底规则也换成远程列表，排在最后；规划器判断「远程列表后面还有没有本地规则」时，忽略目标客户端本来就写不出的规则（例如 Loon 的 `PROCESS-NAME`）。
   - sing-box MT 的 DNS 规则改为引用纯域名 SRS（DNS 规则只能按查询的域名判断，不能带 IP 集合），不再把 1 万多个域名展开写进 DNS 规则。
@@ -1688,7 +1717,7 @@
 ## Surge 网段规则 DNS 警告补修（1.0.12）
 
 - 旧修复只给 GEOIP 补 no-resolve，Self-Configuration 等方案内联的 IPv4 / IPv6 网段仍可能出现在后续域名规则之前，触发 Surge 的额外 DNS 查询警告。
-- Surge / Surge Mac 导出对内联 IP-CIDR、IP-CIDR6、IP6-CIDR、IP-ASN 补 no-resolve；保留已有标志、策略组和规则顺序，其他客户端维持原行为。未解析域名跳过这些 IP 规则，已知 IP 仍可匹配；不把此修改表述为托管 HTTP 400 修复。
+- Surge / Surge Mac 导出对内联 IP-CIDR、IP-CIDR6、IP6-CIDR、IP-ASN 补 no-resolve；保留已有标志、策略组和规则顺序，其他客户端维持原行为（2026-12-09 起所有编译型客户端都自动加，见「外部审计修复」）。未解析域名跳过这些 IP 规则，已知 IP 仍可匹配；不把此修改表述为托管 HTTP 400 修复。
 - 新增回归先复现失败再修复，覆盖两端和其他目标的生成；Mac 核心测试 1049 项通过、33 项环境跳过、零失败。用户原配置及补齐标志后的本地副本均通过 Surge CLI 语法检查；该检查不能替代 iPhone 端实际导入验证。iPhone / Mac 开发版已安装启动，版本仍为 1.0.11 (49)，未发布。
 
 ## 临时导入链接有效期（1.0.12）
