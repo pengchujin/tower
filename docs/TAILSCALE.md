@@ -146,6 +146,7 @@ IP-CIDR6,fd7a:115c:a1e0::/48,家里,no-resolve
 - `control-url`、`auth-key` 按文档示例加引号；`hostname` 裸写。`accept-routes` 默认就是 `true`，塔台显式写出。
 - Loon 的 `magic-dns`（默认开）会自己为设备名和 Tailscale IP 加规则，但家里子网仍要显式规则；Loon 先匹配本地规则、再匹配远程列表，所以塔台把规则放在 `[Rule]` 最前。
 - 没有状态目录 / section 名一类的字段；每次重新导入写同一个 Key 会不会多注册一台设备，待真机确认。
+- 按需连接：`idle-session-timeout` 默认 300 秒，空闲后在控制台显示离线、Loon 测速显示「无在线设备」，有流量匹配到规则时重新连上。2026-12-11 用官方控制服务器真机验证可以访问 tailnet 里的设备。
 
 ### 不支持的客户端
 

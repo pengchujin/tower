@@ -44,7 +44,7 @@
 - **mieru**：新增 `ProxyKind.mieru` 和 `MieruOptions`（传输、端口区间、多路复用、握手模式、traffic pattern）。从 mihomo / Stash YAML 和 `mierus://` 简单链接导入，分享时生成 `mierus://`；写给 Clash 系、Stash、Loon 和 QuanX（后两者只 TCP；QuanX 依据官方 sample.conf，带 `traffic-pattern` 的跳过），其他客户端跳过。手动添加表单只有用户名、密码和 TCP / UDP；编辑导入的节点时端口区间（端口仍是区间起点时）、多路复用、握手模式、traffic pattern 原样保留。写法和依据见 [CLIENT-COMPATIBILITY](CLIENT-COMPATIBILITY.md#mieru未发布)。测试：`MieruTests`。服务端自测（本机 mihomo 1.19.31 mieru 监听）：TCP 单端口、UDP 端口区间都连通。
 - **Loon Tailscale**：`TailnetConfigurationWriter` 加 `.loon`，写 `名称 = tailscale,auth-key="…",control-url="…",hostname=…,accept-routes=true`，规则放 `[Rule]` 最前。没有 Key 时 Loon 可在浏览器登录，所以不写 Key、也不提示。写法见 [TAILSCALE](TAILSCALE.md#loon354-build-1016)。测试：`TailnetTests`。**待真机**：每次重新导入写同一个 Key 会不会多注册一台设备。
 - **Loon `sni`**：非 REALITY 的 TLS 节点也从 `tls-name` 改写 `sni`（Loon 现行文档只写 `sni`）。
-- 真机（2026-12-11，Loon 3.5.4）：Snell v4 + HTTP 混淆、XHTTP 和 gRPC 上的 VLESS Encryption + Vision、mieru TCP 都测速通过，服务端日志有手机连接；mieru UDP 节点按预期跳过。Loon 认出了 Tailscale 节点，但显示「无在线设备」，登录状态和重复注册都没确认。gRPC UDP 仍未验（测速只走 TCP）。完整 TowerTests：XCTest 1575 项（9 跳过）、Swift Testing 106 项通过。
+- 真机（2026-12-11，Loon 3.5.4）：Snell v4 + HTTP 混淆、XHTTP 和 gRPC 上的 VLESS Encryption + Vision、mieru TCP 都测速通过，服务端日志有手机连接；mieru UDP 节点按预期跳过。Tailscale（官方控制服务器）：Loon 注册为 `tower-loon`，手机经 Loon 用 Tailscale IP 打开 Mac 上只监听 tailnet 地址的网页，服务端日志来源是 `tower-loon` 的地址，`tailscale status` 显示 active（经 DERP 中继）。空闲约 5 分钟后变成离线，是 Loon 的 `idle-session-timeout`（默认 300 秒）在起作用，有流量时会重连；节点测速显示「无在线设备」不代表不可用。重复导入会不会多注册设备还没确认。gRPC UDP 仍未验（测速只走 TCP）。完整 TowerTests：XCTest 1575 项（9 跳过）、Swift Testing 106 项通过。
 
 ## 未发布：Loon 3.5.4 放开 Snell、Gecko、XHTTP、Encryption（2026-12-11）
 
