@@ -1677,7 +1677,9 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
         case .loon:
             // Neither TUIC nor Hysteria 1 has a Loon server type; both are
             // skipped and counted rather than written as something else.
-            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .wireguard, .anytls, .socks5, .http].contains(kind)
+            // Snell v4/v5 from Loon 3.5.4 (1017), nsloon.app/docs/Node; the
+            // versions and obfs it takes are checked by the generator.
+            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .wireguard, .anytls, .snell, .socks5, .http].contains(kind)
         case .quanx:
             // Hysteria 2 arrived in Quantumult X 1.9.0 (App Store 2026-12-03).
             // Older builds fail the whole import with "配置文件语法错误" on a

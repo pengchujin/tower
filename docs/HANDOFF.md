@@ -39,6 +39,16 @@
 - Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.33-80](https://github.com/pengchujin/tower/releases/tag/v1.0.33-80)（tag 指向 `7b24f37`）已公开并设为 Latest，回下载 SHA-256 一致：`ead0aacf956c8389a8b81160c691c0dbaea4d2d3eeab9953b46f3f6881213715`。
 - README 下载入口改为 v1.0.33-80；Homebrew cask 更新为 1.0.33,80（tap `08eb70b`），`brew style` / `brew audit` 通过，`brew reinstall --cask` 后 1.0.33（80）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
+## 未发布：Loon 3.5.4 放开 Snell、Gecko、XHTTP、Encryption（2026-12-11）
+
+- 依据：[Loon 节点文档](https://nsloon.app/docs/Node/)（Loon 3.5.4，App Store 2026-12-10）。
+- **Snell**（文档写明 3.5.4 build 1017 起）：`.loon` 加入 `.snell`。写 `Snell,服务器,端口,"PSK",version=4|5`，HTTP 混淆写 `obfs-name=http` + `obfs-host`，`udp` 跟随节点。v1–v3、v6、没写版本、TLS 混淆、ShadowTLS 跳过计数（文档只有 v4/v5、none/http；v5 QUIC Proxy Mode Loon 尚不支持，塔台也不建模）。文档没提 OpenSnell。
+- **Hy2 Gecko**：`gecko-password=` 裸写，与真机验证过的 `salamander-password` 同一写法（文档示例带引号，3.5.1 上 Salamander 带引号时引号成了密钥的一部分）；其他混淆仍跳过。
+- **XHTTP**（只 VLESS）：`transport=xhttp`、`path`、`host`，`xhttp-mode` 只在 `packet-up` / `stream-up` / `stream-one` 时写（`auto` 不写）；带 `extra` 的链接本来就在解析时拒绝。Vision 只在同时开 Encryption 时才写到 gRPC / XHTTP 上。
+- **VLESS Encryption**：Xray 的 `mlkem768x25519plus.<mode>.<rtt>[.<padding>…].<key>…` 拆成 `encryption-mode` / `encryption-rtt` / `encryption-public-keys`（`.` 连接）/ `encryption-padding`（`ConfigurationGenerator.loonVLESSEncryption`，形状不对就跳过）。没有 padding 段时不写，Loon 用自己的默认值。
+- 测试：`TransportGenerationTests` 新增四组；`SnellTests`、`ProtocolAuditTests` 里原先断言「Loon 跳过 Snell / Gecko / Encryption」的用例改为断言写法。完整 TowerTests：XCTest 1562 项（9 跳过）、Swift Testing 106 项通过。
+- 服务端自测（本机 mihomo）：本机 sing-box 的 Snell v5、Hy2 Gecko，本机 Xray 的 XHTTP `packet-up`，审计服务器的 REALITY XHTTP、VLESS Encryption 都连通。Snell v4 和 HTTP 混淆没有可用的服务端（本机 sing-box 只支持 Snell v5、不支持 obfs），只有单元测试。真机（2026-12-11，Loon 3.5.4）：Snell v5、Hy2 Gecko、XHTTP `packet-up`、REALITY XHTTP、VLESS Encryption 五个节点测速通过，本机服务端日志里有手机的连接；Loon 把 Snell 节点显示为「opensnell」。
+
 ## 未发布：明文 Trojan 链接改为拒绝（2026-12-11）
 
 - 问题：`parseStandardURL` 把所有 `trojan://` 都标成 TLS，`security=none`（h2c gRPC、前面有 TLS 终结的服务端）也一样，导入后看起来正常、所有客户端都连不上，违反 CLAUDE.md 第 12 条。

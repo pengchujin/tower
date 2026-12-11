@@ -156,8 +156,9 @@ final class ProtocolAuditTests: XCTestCase {
         delimited.obfsParam = "a,b"
         XCTAssertFalse(content([delimited], .loon).contains("hy.example.com"))
         XCTAssertTrue(loon.contains("server-ports=\"20000:20100,443\""), loon)
-        // Only Salamander has a Loon key; another obfuscator is skipped.
-        XCTAssertFalse(content([hysteria2(obfs: "gecko")], .loon).contains("hy.example.com"))
+        // Salamander and Gecko (3.5.4) have Loon keys; anything else is skipped.
+        XCTAssertTrue(content([hysteria2(obfs: "gecko")], .loon).contains("gecko-password=obfs-secret"))
+        XCTAssertFalse(content([hysteria2(obfs: "other")], .loon).contains("hy.example.com"))
     }
 
     func testLoonVMessAndVLESSRelayUDP() {
@@ -431,7 +432,9 @@ final class ProtocolAuditTests: XCTestCase {
         XCTAssertTrue(content([node], .clashApple).contains("encryption: \"\(key)\""))
         // Surge iOS 6.0 / Mac 6.12 have their own `encryption=` field.
         XCTAssertTrue(content([node], .surge).contains("encryption=\(key)"))
-        for target in [ClientTarget.loon, .quanx, .singBox, .shadowrocket, .egern] {
+        // Loon 3.5.4 splits it into `encryption-*` parameters.
+        XCTAssertTrue(content([node], .loon).contains("encryption-mode=native,encryption-rtt=0rtt,encryption-public-keys=fixture-key"))
+        for target in [ClientTarget.quanx, .singBox, .shadowrocket, .egern] {
             XCTAssertFalse(content([node], target).contains("v.example.com"), target.name)
         }
         let link = ProxyNodeShareLinkGenerator().canonicalLink(for: node)

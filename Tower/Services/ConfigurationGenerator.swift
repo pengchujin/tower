@@ -1057,8 +1057,22 @@ struct ConfigurationGenerator {
         if !supportsShadowsocksCipher(node, on: target) { return false }
         // Xray's VLESS encryption was run against mihomo 1.19.31 only; other
         // clients either lack the field or ignore it and send plain VLESS.
-        if node.kind == .vless, node.vlessEncryption != nil,
+        // Loon 3.5.4 splits the same value into `encryption-mode` / `-rtt` /
+        // `-public-keys` / `-padding` (nsloon.app/docs/Node); `loonVLESSEncryption`
+        // returns nil for anything it cannot split faithfully.
+        if node.kind == .vless, let encryption = node.vlessEncryption, target == .loon {
+            if Self.loonVLESSEncryption(encryption) == nil { return false }
+        } else if node.kind == .vless, node.vlessEncryption != nil,
            ![.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) { return false }
+        // Loon 3.5.4 (1017) documents Snell `version=4` / `5` only, with
+        // `obfs-name` none or http (nsloon.app/docs/Node). Without an explicit
+        // version the node may be v1–v3, which Loon would read differently.
+        if node.kind == .snell, target == .loon {
+            guard [4, 5].contains(node.version ?? 0) else { return false }
+            if let obfs = node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               !obfs.isEmpty, !["none", "http"].contains(obfs) { return false }
+            if let host = node.obfsParam, host.rangeOfCharacter(from: Self.loonBareFieldDelimiters) != nil { return false }
+        }
         // manual.nssurge.com/policies/snell.html: obfs is `http` or `tls` up
         // to v3, `http` only on v4 and v5, and not supported on v6, whose
         // shaping comes from the PSK. Any other pairing cannot connect.
@@ -1107,8 +1121,11 @@ struct ConfigurationGenerator {
         // Writing one anyway would hand the password to Salamander and produce
         // the "looks right, never connects" outcome, so the node is skipped and
         // counted instead.
-        if node.kind == .hysteria2, [.surge, .surgeMac, .shadowrocket, .loon].contains(target),
+        if node.kind == .hysteria2, [.surge, .surgeMac, .shadowrocket].contains(target),
            let obfs = hysteria2Obfs(node), obfs.type.lowercased() != "salamander" { return false }
+        // Loon 3.5.4 adds Gecko as `gecko-password` (nsloon.app/docs/Node).
+        if node.kind == .hysteria2, target == .loon, let obfs = hysteria2Obfs(node),
+           !["salamander", "gecko"].contains(obfs.type.lowercased()) { return false }
         // Quantumult X 1.9.0 names both obfuscators it has the same way:
         // `salamander-password` or `gecko-password` (t.me/QuanXNews/447,
         // /452). Anything else has no key, and Sub-Store's QuanX producer
@@ -1340,6 +1357,23 @@ struct ConfigurationGenerator {
         }
     }
 
+    /// Xray's client value `mlkem768x25519plus.<mode>.<rtt>[.<padding>…].<key>…`
+    /// split into Loon 3.5.4's `encryption-*` parameters (nsloon.app/docs/Node).
+    /// Padding blocks are `n-n-n`; everything after them is a public key.
+    /// Nil when the value does not have that shape, so the node is skipped.
+    static func loonVLESSEncryption(_ value: String)
+        -> (mode: String, rtt: String, publicKeys: [String], padding: [String])? {
+        guard surgeAcceptsVLESSEncryption(value) else { return nil }
+        let parts = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: ".").map(String.init)
+        let rest = parts.dropFirst(3)
+        let isPadding: (String) -> Bool = { $0.range(of: #"^\d+-\d+-\d+$"#, options: .regularExpression) != nil }
+        let padding = Array(rest.prefix(while: isPadding))
+        let keys = Array(rest.dropFirst(padding.count))
+        guard !keys.isEmpty, !keys.contains(where: isPadding) else { return nil }
+        return (parts[1].lowercased(), parts[2].lowercased(), keys, padding)
+    }
+
     /// Surge's `client-random-auth-key` (iOS 6.0.0+ / Mac 6.12.0+): hex,
     /// derived together with the SNI, so the node must send one —
     /// `sni=off` or a bare IP without `sni` is rejected by Surge.
@@ -1384,10 +1418,16 @@ struct ConfigurationGenerator {
             return ["ws", "http", "h2", "grpc", "httpupgrade", "xhttp"].contains(transport)
                 && (transport != "xhttp" || node.kind == .vless)
         case .loon:
-            // gRPC for VMess / VLESS / Trojan: Loon 3.5.4 (App Store
-            // 2026-12-10), nsloon.app/docs/Node/#grpc. XTLS Vision over gRPC
-            // needs VLESS Encryption, which Tower does not write for Loon.
-            if transport == "grpc" { return node.flow?.isEmpty ?? true }
+            // gRPC for VMess / VLESS / Trojan and XHTTP for VLESS: Loon 3.5.4
+            // (App Store 2026-12-10), nsloon.app/docs/Node. Vision rides on
+            // either only together with VLESS Encryption.
+            let hasFlow = !(node.flow?.isEmpty ?? true)
+            if transport == "grpc" { return !hasFlow || node.vlessEncryption != nil }
+            if transport == "xhttp" {
+                guard node.kind == .vless, !hasFlow || node.vlessEncryption != nil else { return false }
+                let mode = node.transportMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                return ["", "auto", "packet-up", "stream-up", "stream-one"].contains(mode)
+            }
             // Loon reads a Trojan `transport=http` as WebSocket, so only ws is real.
             if node.kind == .trojan { return transport == "ws" }
             return ["ws", "http"].contains(transport)
@@ -3831,8 +3871,11 @@ struct ConfigurationGenerator {
             // Bare, like Loon's documented example and its ShadowTLS password:
             // quoted, the quotes became part of the key and every packet was
             // dropped (confirmed on Loon 3.5.1).
+            // Gecko (Loon 3.5.4) is written the same bare way; `writes` has
+            // already refused delimiters and any other obfuscator.
             if let obfs = hysteria2Obfs(node) {
-                values.append("salamander-password=\(obfs.password)")
+                let key = obfs.type.lowercased() == "gecko" ? "gecko-password" : "salamander-password"
+                values.append("\(key)=\(obfs.password)")
             }
             let hopping = portHoppingEntries(node)
             if !hopping.isEmpty {
@@ -3863,6 +3906,16 @@ struct ConfigurationGenerator {
             }
             values.append("peers=[{\(peer.joined(separator: ","))}]")
             values.append("udp=true")
+        case .snell:
+            // nsloon.app/docs/Node (3.5.4 build 1017): positional quoted PSK,
+            // `version=4|5`, `obfs-name=http` + `obfs-host`. `writes` keeps
+            // out other versions, TLS obfs and ShadowTLS.
+            values = ["Snell", node.server, "\(node.port)", loonQuoted(node.password ?? ""), "version=\(node.version ?? 4)"]
+            if let mode = node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), mode == "http" {
+                values.append("obfs-name=http")
+                appendValue(node.obfsParam, key: "obfs-host", to: &values)
+            }
+            values.append("udp=\(node.udpRelayEnabled ?? true)")
         case .anytls:
             values = ["anytls", node.server, "\(node.port)", loonQuoted(node.password ?? "")]
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
@@ -3888,7 +3941,7 @@ struct ConfigurationGenerator {
             }
         // Loon implements neither, and writes(_:to:excluding:) filters them
         // out before generation, so this branch is defensive only.
-        case .hysteria, .tuic, .snell, .masque, .ssh, .trustTunnel, .unknown:
+        case .hysteria, .tuic, .masque, .ssh, .trustTunnel, .unknown:
             values = ["Direct"]
         }
         // Confirmed in Loon on device: these TLS protocols also accept
@@ -3948,11 +4001,25 @@ struct ConfigurationGenerator {
             appendValue(loonTLSProfile(node), key: "tls-profile", to: &values)
         }
         if let flow = node.flow, !flow.isEmpty { values.append("flow=\(confValue(flow))") }
+        if node.kind == .vless, let encryption = node.vlessEncryption.flatMap(Self.loonVLESSEncryption) {
+            values.append("encryption-mode=\(encryption.mode)")
+            values.append("encryption-rtt=\(encryption.rtt)")
+            values.append("encryption-public-keys=\(encryption.publicKeys.joined(separator: "."))")
+            // Left out, Loon uses its own default padding, not the server's.
+            if !encryption.padding.isEmpty {
+                values.append("encryption-padding=\(encryption.padding.joined(separator: "."))")
+            }
+        }
         if node.isGRPCTransport {
             appendLoonGRPC(node, to: &values)
         } else {
             appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
             appendValue(node.exportableTransportHost, key: "host", to: &values)
+            if node.transport?.lowercased() == "xhttp",
+               let mode = node.transportMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               !mode.isEmpty, mode != "auto" {
+                values.append("xhttp-mode=\(mode)")
+            }
         }
         // Loon's Reality examples (nsloon.app/docs/Node) are TLS with `sni`,
         // as the Trojan / AnyTLS branch already writes. A node whose stored
