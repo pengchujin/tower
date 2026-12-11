@@ -1766,6 +1766,13 @@ struct SubscriptionParser {
             return nil
         }
         if transport == "xhttp", !Self.xhttpExtraIsEmpty(query["extra"]) { return nil }
+        // Trojan is TLS throughout Tower: the manual form requires it, every
+        // writer assumes it, and nodes stored by older builds carry
+        // `tls: false` while being TLS. An explicit `security=none` is a
+        // plaintext server (h2c gRPC, or behind a TLS-terminating proxy);
+        // imported as TLS it looks fine and never connects, so reject it
+        // (CLAUDE.md #12).
+        if kind == .trojan, query["security"]?.lowercased() == "none" { return nil }
 
         return ProxyNode(
             sourceID: sourceID,

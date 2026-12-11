@@ -128,6 +128,32 @@ final class TransportGenerationTests: XCTestCase {
         XCTAssertFalse(trojan.contains("over-tls=false"), trojan)
     }
 
+    /// Trojan is always TLS in Tower, so a plaintext link must not import as
+    /// a TLS node that can never connect.
+    func testPlaintextTrojanLinkIsRejected() throws {
+        let base = "trojan://secret@1.2.3.4:24132?type=grpc&serviceName=trojan-grpc"
+        XCTAssertNil(parser.parseURI(base + "&security=none#h2c"))
+        XCTAssertNil(parser.parseURI(base + "&security=NONE#h2c-upper"))
+        XCTAssertTrue(try XCTUnwrap(parser.parseURI(base + "&security=tls&sni=edge.example.com#tls")).tls)
+        XCTAssertTrue(try XCTUnwrap(parser.parseURI(base + "#implicit")).tls)
+
+        let result = parser.parse(data: Data((base + "&security=none#h2c\n" + base + "&security=tls#tls").utf8))
+        XCTAssertEqual(result.nodes.map(\.name), ["tls"])
+        XCTAssertEqual(result.rejectedLineCount, 1)
+    }
+
+    /// Older builds stored TLS Trojan nodes with `tls: false`; Loon must keep
+    /// writing them as TLS rather than `over-tls=false`.
+    func testLoonStoredTrojanGRPCWithoutTLSFlagStaysTLS() throws {
+        let line = try loonLine(ProxyNode(
+            kind: .trojan, name: "Stored Trojan gRPC", server: "1.2.3.4", port: 443,
+            password: "secret", transport: "grpc", tls: false, sni: "edge.example.com",
+            path: "trojan-grpc", rawURI: "trojan://stored-grpc"
+        ))
+        XCTAssertTrue(line.contains("transport=grpc"), line)
+        XCTAssertFalse(line.contains("over-tls=false"), line)
+    }
+
     func testLoonGRPCKeepsRealityAndSkipsVision() throws {
         let reality = try loonLine(ProxyNode(
             kind: .vless, name: "REALITY gRPC", server: "1.2.3.4", port: 443, uuid: uuid,

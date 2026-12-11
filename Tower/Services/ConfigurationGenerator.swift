@@ -3811,8 +3811,9 @@ struct ConfigurationGenerator {
             appendValue(node.transport, key: "transport", to: &values)
             if node.isGRPCTransport {
                 appendLoonGRPC(node, to: &values)
-                // Loon's Trojan defaults to TLS; h2c must say so explicitly.
-                if !node.tls && !node.usesReality { values.append("over-tls=false") }
+                // No `over-tls=false`: Trojan is always TLS in Tower (Loon's
+                // default), and older stored nodes carry `tls: false` while
+                // being TLS. Plaintext Trojan links are rejected on import.
                 // gRPC is always HTTP/2: Loon honours only a lone `h2`.
                 if ALPNList.values(node.alpn) == ["h2"] { values.append("alpn=h2") }
             } else {
