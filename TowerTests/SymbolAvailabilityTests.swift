@@ -38,6 +38,8 @@ final class SymbolAvailabilityTests: XCTestCase {
             // TLS tunnel from AdGuard.
             .ssh: .system("terminal.fill"),
             .trustTunnel: .system("checkmark.shield.fill"),
+            // mieru has no emblem; the letter follows VLESS and Snell.
+            .mieru: .system("m.circle.fill"),
             .unknown: .system("questionmark.circle.fill"),
         ]
 

@@ -911,6 +911,7 @@ struct SubscriptionParser {
         if let snell = parseSnellLine(value, sourceID: sourceID) { return snell }
         if lowercased.hasPrefix("ss://") { return parseShadowsocks(value, sourceID: sourceID) }
         if lowercased.hasPrefix("ssr://") { return parseShadowsocksR(value, sourceID: sourceID) }
+        if lowercased.hasPrefix("mierus://") { return parseMieruURI(value, sourceID: sourceID) }
         if lowercased.hasPrefix("vmess://") { return parseVMess(value, sourceID: sourceID) }
         if lowercased.hasPrefix("vless://") {
             return parseStandardURL(value, kind: .vless, sourceID: sourceID)
@@ -1955,6 +1956,116 @@ struct SubscriptionParser {
         return node.hasSupportedMASQUEFields ? node : nil
     }
 
+    /// mihomo / Stash `type: mieru` (wiki.metacubex.one/en/config/proxies/mieru,
+    /// stash.wiki/en/proxy-protocols/proxy-types). A value Tower cannot carry
+    /// faithfully rejects the proxy rather than importing a different one.
+    private func parseMieruClash(_ fields: [String: String], sourceID: UUID?) -> ProxyNode? {
+        guard let rawServer = fields["server"], !rawServer.isEmpty else { return nil }
+        let portRange = fields["port-range"].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " '\"")) }
+        let explicitPort = fields["port"].flatMap { Int($0) }
+        // mihomo forbids both; either alone is fine.
+        guard (explicitPort == nil) != (portRange == nil) else { return nil }
+        let port: Int
+        if let explicitPort {
+            guard (1...65535).contains(explicitPort) else { return nil }
+            port = explicitPort
+        } else {
+            guard let range = portRange, let first = Self.mieruPortRangeStart(range) else { return nil }
+            port = first
+        }
+        let udp = fields["udp"].map { boolString($0) }
+        guard let options = Self.mieruOptions(
+            transport: fields["transport"], portRange: portRange,
+            multiplexing: fields["multiplexing"], handshakeMode: fields["handshake-mode"],
+            trafficPattern: fields["traffic-pattern"]
+        ) else { return nil }
+        return mieruNode(name: fields["name"], server: rawServer, port: port,
+                         username: fields["username"], password: fields["password"],
+                         options: options, udp: udp, sourceID: sourceID)
+    }
+
+    /// mieru's simple sharing link (github.com/enfein/mieru docs/client-install.md):
+    /// `mierus://user:pass@server?profile=…&port=…&protocol=…[&multiplexing=…]`.
+    /// `port` and `protocol` pair up by position and may repeat; the server
+    /// listens on all of them, so one binding is enough, TCP first because
+    /// some clients (Loon) only speak TCP. The full `mieru://` link is a
+    /// binary protobuf and is not read.
+    private func parseMieruURI(_ raw: String, sourceID: UUID?) -> ProxyNode? {
+        guard let components = URLComponents(string: raw), let host = components.host, !host.isEmpty else { return nil }
+        let items = components.queryItems ?? []
+        let values: (String) -> [String] = { key in items.filter { $0.name.lowercased() == key }.compactMap(\.value) }
+        let ports = values("port"), protocols = values("protocol").map { $0.uppercased() }
+        guard !ports.isEmpty, ports.count == protocols.count,
+              protocols.allSatisfy(MieruOptions.transports.contains) else { return nil }
+        let index = protocols.firstIndex(of: "TCP") ?? 0
+        let binding = ports[index]
+        let range: String? = binding.contains("-") ? binding : nil
+        guard let port = range.map(Self.mieruPortRangeStart) ?? Int(binding).flatMap({ (1...65535).contains($0) ? $0 : nil }) else {
+            return nil
+        }
+        let single: (String) -> String? = { key in
+            let found = values(key)
+            return found.count <= 1 ? (found.first ?? "") : nil
+        }
+        guard let multiplexing = single("multiplexing"), let handshake = single("handshake-mode"),
+              let pattern = single("traffic-pattern"), let mtu = single("mtu") else { return nil }
+        // MTU only shapes the UDP transport on the client; out of range is malformed.
+        if !mtu.isEmpty, !(Int(mtu).map { (1280...1400).contains($0) } ?? false) { return nil }
+        guard let options = Self.mieruOptions(
+            transport: protocols[index], portRange: range, multiplexing: multiplexing,
+            handshakeMode: handshake, trafficPattern: pattern
+        ) else { return nil }
+        let name = decodedProxyName(components.percentEncodedFragment, mayBeBase64: false) ?? values("profile").first
+        return mieruNode(name: name, server: host, port: port, username: components.user,
+                         password: components.password, options: options, udp: nil, sourceID: sourceID)
+    }
+
+    static func mieruPortRangeStart(_ range: String) -> Int? {
+        let parts = range.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2, let low = Int(parts[0]), let high = Int(parts[1]),
+              1 <= low, low <= high, high <= 65535 else { return nil }
+        return low
+    }
+
+    /// Normalises the optional settings; nil when one has a value outside
+    /// mieru's own vocabulary. `*_DEFAULT` (Stash) means "leave it out".
+    static func mieruOptions(
+        transport: String?, portRange: String?, multiplexing: String?,
+        handshakeMode: String?, trafficPattern: String?
+    ) -> MieruOptions? {
+        func cleaned(_ value: String?) -> String? {
+            let value = (value ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " '\""))
+            return value.isEmpty ? nil : value
+        }
+        let transport = cleaned(transport)?.uppercased() ?? "TCP"
+        guard MieruOptions.transports.contains(transport) else { return nil }
+        var multiplexing = cleaned(multiplexing)?.uppercased()
+        if multiplexing == "MULTIPLEXING_DEFAULT" { multiplexing = nil }
+        if let multiplexing, !MieruOptions.multiplexingLevels.contains(multiplexing) { return nil }
+        var handshake = cleaned(handshakeMode)?.uppercased()
+        if handshake == "HANDSHAKE_DEFAULT" { handshake = nil }
+        if let handshake, !MieruOptions.handshakeModes.contains(handshake) { return nil }
+        let pattern = cleaned(trafficPattern)
+        let base64 = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=-_")
+        if let pattern, !pattern.unicodeScalars.allSatisfy(base64.contains) { return nil }
+        return MieruOptions(transport: transport, portRange: cleaned(portRange),
+                            multiplexing: multiplexing, handshakeMode: handshake, trafficPattern: pattern)
+    }
+
+    private func mieruNode(
+        name: String?, server: String, port: Int, username: String?, password: String?,
+        options: MieruOptions, udp: Bool?, sourceID: UUID?
+    ) -> ProxyNode? {
+        guard let username, !username.isEmpty, let password, !password.isEmpty else { return nil }
+        let host = normalizedHost(server)
+        return ProxyNode(
+            sourceID: sourceID, kind: .mieru,
+            name: normalizedName(name, fallback: "mieru · \(host)"),
+            server: host, port: port, password: password, username: username,
+            udpRelayEnabled: udp, rawURI: "", mieru: options
+        )
+    }
+
     private func parseMASQUEJSON(_ text: String, sourceID: UUID?) -> ParsedContent? {
         guard let data = text.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) else { return nil }
@@ -2142,6 +2253,11 @@ struct SubscriptionParser {
             }
             if dictionary["type"]?.lowercased() == "masque" {
                 if let node = parseMASQUEClash(dictionary, sourceID: sourceID) { nodes.append(node) }
+                else { rejected += 1 }
+                continue
+            }
+            if dictionary["type"]?.lowercased() == "mieru" {
+                if let node = parseMieruClash(dictionary, sourceID: sourceID) { nodes.append(node) }
                 else { rejected += 1 }
                 continue
             }
@@ -2948,7 +3064,7 @@ struct SubscriptionParser {
         return [
             "ss://", "ssr://", "vmess://", "vless://", "trojan://",
             "hysteria2://", "hy2://", "hysteria://", "tuic://", "wireguard://", "wg://",
-            "anytls://", "socks5://", "socks://", "http://", "https://"
+            "anytls://", "socks5://", "socks://", "http://", "https://", "mierus://"
         ]
             .contains(where: lowercased.contains)
     }

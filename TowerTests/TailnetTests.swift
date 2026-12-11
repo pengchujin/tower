@@ -110,6 +110,41 @@ final class TailnetTests: XCTestCase {
         XCTAssertTrue(missing.contains("MagicDNS"), missing)
     }
 
+    // MARK: - Loon
+
+    /// Loon 3.5.4 (1016) documents `名称 = tailscale,auth-key="…",hostname=…`
+    /// and signs in through a browser notification when the key is missing.
+    func testLoonGetsATailscaleNodeAndTopRules() throws {
+        let output = full(.loon)
+        let lines = output.content.components(separatedBy: "\n")
+        let proxy = try XCTUnwrap(lines.firstIndex(of: "[Proxy]"))
+        XCTAssertEqual(lines[proxy + 1],
+                       "家里 = tailscale,auth-key=\"tskey-auth-test\",control-url=\"https://hs.example.com\",hostname=my-iphone-loon,accept-routes=true")
+        let rule = try XCTUnwrap(lines.firstIndex(of: "[Rule]"))
+        XCTAssertEqual(Array(lines[(rule + 1)...(rule + 5)]), [
+            "DOMAIN-SUFFIX,tail1234.ts.net,家里",
+            "IP-CIDR,100.64.0.0/10,家里,no-resolve",
+            "IP-CIDR,192.168.1.0/24,家里,no-resolve",
+            "IP-CIDR6,fd7a:115c:a1e0::/48,家里,no-resolve",
+            "IP-CIDR6,fd00:1::/64,家里,no-resolve",
+        ])
+        XCTAssertTrue(output.diagnostics.isEmpty, output.diagnostics.joined())
+        XCTAssertTrue(TailnetConfigurationWriter.supports(.loon))
+        // Never a member of a policy group.
+        XCTAssertEqual(output.content.components(separatedBy: "家里").count - 1, 6)
+
+        let browser = full(.loon, key: nil)
+        XCTAssertFalse(browser.content.contains("auth-key"))
+        XCTAssertTrue(browser.diagnostics.isEmpty, browser.diagnostics.joined())
+    }
+
+    func testLoonNameCollisionsAreRenamed() {
+        var connection = home
+        connection.name = "A"
+        let output = full(.loon, connection: connection)
+        XCTAssertTrue(output.content.contains("\nA 2 = tailscale,"), output.content)
+    }
+
     // MARK: - Stash and mihomo
 
     func testStashAndMihomoEntries() throws {
@@ -185,7 +220,7 @@ final class TailnetTests: XCTestCase {
     // MARK: - Skipping and names
 
     func testUnsupportedClientsExplainTheSkip() {
-        for target in [ClientTarget.shadowrocket, .loon, .quanx, .egern, .hiddify, .karing] {
+        for target in [ClientTarget.shadowrocket, .quanx, .egern, .hiddify, .karing] {
             let generated = ConfigurationGenerator().generate(nodes: nodes, preset: RulePreset.builtIns[0], target: target)
             let output = writer.apply([TailnetExport(connection: home, authKey: "k")], to: generated)
             XCTAssertEqual(output.content, generated.content, target.name)

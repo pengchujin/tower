@@ -765,6 +765,7 @@ private struct NodeRegionLogo: View {
         case .http: .cyan
         case .ssh: .gray
         case .trustTunnel: .purple
+        case .mieru: .yellow
         case .unknown: .secondary
         }
     }

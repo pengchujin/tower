@@ -600,7 +600,7 @@ final class ConfigurationGeneratorTests: XCTestCase {
         XCTAssertTrue(content.contains("path=/gateway"))
         XCTAssertTrue(content.contains("host=jp.example.com"))
         XCTAssertTrue(content.contains("over-tls=true"))
-        XCTAssertTrue(content.contains("tls-name=sg.example.com"))
+        XCTAssertTrue(content.contains("sni=sg.example.com"))
         XCTAssertTrue(content.contains("skip-cert-verify=true"))
         XCTAssertFalse(content.contains("transport:"))
         XCTAssertFalse(content.contains("over-tls:"))

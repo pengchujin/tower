@@ -18,7 +18,7 @@
 2. 字段：
    - **名称**：导出后在客户端里显示的策略名。
    - **控制服务器**：留空为官方 Tailscale；自建 Headscale 填它的 HTTPS 地址。
-   - **Auth Key**：Stash、Clash / mihomo 和 sing-box MT 需要它；Surge 不写入，在自己的策略编辑页里登录。只存本机钥匙串，不同步 iCloud，但会写进导出的配置。输入框默认打码，可点眼睛图标查看，直接修改或清空后保存即替换或删除。
+   - **Auth Key**：Stash、Clash / mihomo 和 sing-box MT 需要它；Loon 有它就直接注册，没有时首次使用会弹通知、在浏览器里登录；Surge 不写入，在自己的策略编辑页里登录。只存本机钥匙串，不同步 iCloud，但会写进导出的配置。输入框默认打码，可点眼睛图标查看，直接修改或清空后保存即替换或删除。
      - 生成时打开 **Reusable**（多个客户端各注册一台设备，一次性 Key 只能用一次）。
      - 设备加入后，到 Tailscale 控制台的 **Machines** 页面为它关闭 **Key Expiry**，否则到期后设备会掉线。
      - tailnet 开了设备审批时，生成 Key 勾选 **Pre-approved**。
@@ -127,12 +127,32 @@ Tailscale 在 sing-box 里是 **endpoint**，不是 outbound；MagicDNS 需要�
 - **没有自动路由**，也没有交互登录界面（登录链接在日志里）。
 - 不填 MagicDNS 后缀时，只能用 Tailscale IP 访问。
 
+### Loon（3.5.4 build 1016+）
+
+官方文档：<https://nsloon.app/docs/Node/>（Tailscale 一节）
+
+```ini
+[Proxy]
+家里 = tailscale,auth-key="tskey-auth-…",control-url="https://…",hostname=tower-loon,accept-routes=true
+
+[Rule]
+DOMAIN-SUFFIX,tailXXXX.ts.net,家里
+IP-CIDR,100.64.0.0/10,家里,no-resolve
+IP-CIDR,192.168.1.0/24,家里,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,家里,no-resolve
+```
+
+- 没有 `auth-key` 时，首次使用该节点会拿到网页授权地址，系统通知点开后在浏览器登录（Loon 需要通知权限）；也可以在 VPN 连接时从节点页的「登录」进入。授权后身份保存，后续复用。塔台有 Key 就写，没有就不写、也不提示。
+- `control-url`、`auth-key` 按文档示例加引号；`hostname` 裸写。`accept-routes` 默认就是 `true`，塔台显式写出。
+- Loon 的 `magic-dns`（默认开）会自己为设备名和 Tailscale IP 加规则，但家里子网仍要显式规则；Loon 先匹配本地规则、再匹配远程列表，所以塔台把规则放在 `[Rule]` 最前。
+- 没有状态目录 / section 名一类的字段；每次重新导入写同一个 Key 会不会多注册一台设备，待真机确认。
+
 ### 不支持的客户端
 
 | 客户端 | 情况 |
 | --- | --- |
 | Shadowrocket | 2.2.92 更新说明提到 Tailscale，但没有公开配置字段。实测 Clash YAML 的 `type: tailscale` 和 Surge 写法都没有向控制服务器注册。 |
-| Loon、Quantumult X、Egern | 官方文档里没有 Tailscale 类型。 |
+| Quantumult X、Egern | 官方文档里没有 Tailscale 类型。 |
 | Hiddify、Karing | 基于 sing-box，但应用本身还没有导入 Tailscale endpoint（Karing 源码中仍是 todo）。 |
 | V2Box、Anywhere | 只有节点订阅，不涉及。 |
 

@@ -281,7 +281,7 @@ final class ProtocolAuditTests: XCTestCase {
         let fronted = ProxyNode(kind: .vmess, name: "CDN", server: "203.0.113.7", port: 443, uuid: uuid,
                                 transport: "ws", tls: true, hostHeader: "front.example.com", path: "/ws", rawURI: "")
         XCTAssertTrue(content([fronted], .surge).contains("sni=front.example.com"))
-        XCTAssertTrue(content([fronted], .loon).contains("tls-name=front.example.com"))
+        XCTAssertTrue(content([fronted], .loon).contains("sni=front.example.com"))
         XCTAssertTrue(content([fronted], .quanx).contains("front.example.com"))
         XCTAssertTrue(content([fronted], .egern).contains("sni: \"front.example.com\""))
         // Stash timed out on this shape until servername was written out.

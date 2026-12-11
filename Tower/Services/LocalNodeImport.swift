@@ -18,6 +18,7 @@ enum ManualNodeValidationError: LocalizedError, Equatable {
     case incompleteTrustTunnel
     case invalidTrustTunnelAuthKey
     case trustTunnelAuthKeyNeedsSNI
+    case incompleteMieru
 
     var errorDescription: String? {
         switch self {
@@ -36,6 +37,7 @@ enum ManualNodeValidationError: LocalizedError, Equatable {
         case .unsupportedProtocol: String(localized: "该协议请改用协议链接导入")
         case .incompleteSSH: String(localized: "SSH 需要用户名，以及密码或私钥")
         case .incompleteTrustTunnel: String(localized: "TrustTunnel 需要用户名和密码")
+        case .incompleteMieru: String(localized: "mieru 需要用户名和密码")
         case .invalidTrustTunnelAuthKey: String(localized: "客户端随机数认证密钥必须是偶数位的十六进制")
         case .trustTunnelAuthKeyNeedsSNI: String(localized: "使用客户端随机数认证密钥时，服务器是 IP 地址就必须填写 SNI")
         }
@@ -66,7 +68,7 @@ struct ManualNodeDraft: Equatable {
     static let supportedKinds: [ProxyKind] = [
         .shadowsocks, .shadowsocksR, .vmess, .vless, .trojan,
         .hysteria, .hysteria2, .tuic, .masque, .wireguard, .anytls, .snell, .socks5, .http,
-        .ssh, .trustTunnel
+        .ssh, .trustTunnel, .mieru
     ]
 
     var masque: MASQUEOptions?
@@ -96,6 +98,7 @@ struct ManualNodeDraft: Equatable {
         let portHopping: String?
         let udpRelayEnabled: Bool?
         let ssh: SSHOptions?
+        let mieru: MieruOptions?
         let hostsSourceServer: String?
 
         init(_ node: ProxyNode) {
@@ -111,6 +114,7 @@ struct ManualNodeDraft: Equatable {
             portHopping = node.portHopping
             udpRelayEnabled = node.udpRelayEnabled
             ssh = node.ssh
+            mieru = node.mieru
             hostsSourceServer = node.hostsSourceServer
         }
     }
@@ -137,6 +141,9 @@ struct ManualNodeDraft: Equatable {
     var trustTunnelQUIC = false
     /// TrustTunnel `client_random_auth_key`, hex. Empty means none.
     var trustTunnelAuthKey = ""
+    /// mieru's transport, `TCP` or `UDP`. Port ranges, multiplexing and the
+    /// traffic pattern have no field and are kept from the imported node.
+    var mieruTransport = "TCP"
     var wireGuardPrivateKey = ""
     var wireGuardPublicKey = ""
     var wireGuardPreSharedKey = ""
@@ -285,6 +292,7 @@ struct ManualNodeDraft: Equatable {
         sshHostKey = node.ssh?.hostKeys.first ?? ""
         trustTunnelQUIC = node.trustTunnel?.quic ?? false
         trustTunnelAuthKey = node.trustTunnel?.clientRandomAuthKey ?? ""
+        mieruTransport = node.mieru?.transport ?? "TCP"
         kind = node.kind
         name = node.name
         server = node.server
@@ -385,6 +393,9 @@ struct ManualNodeDraft: Equatable {
             security = "none"
         case .trustTunnel:
             security = "tls"
+        case .mieru:
+            security = "none"
+            mieruTransport = "TCP"
         case .unknown:
             break
         }
@@ -451,6 +462,9 @@ struct ManualNodeDraft: Equatable {
         }
         if kind == .trustTunnel, normalizedUsername.isEmpty || normalizedSecret.isEmpty {
             throw ManualNodeValidationError.incompleteTrustTunnel
+        }
+        if kind == .mieru, normalizedUsername.isEmpty || normalizedSecret.isEmpty {
+            throw ManualNodeValidationError.incompleteMieru
         }
         let normalizedTrustTunnelAuthKey = trustTunnelAuthKey
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -545,12 +559,12 @@ struct ManualNodeDraft: Equatable {
                 ? normalizedPassword
                 : ([
                     .shadowsocks, .shadowsocksR, .trojan,
-                    .hysteria, .hysteria2, .anytls, .snell, .socks5, .http, .masque, .ssh, .trustTunnel
+                    .hysteria, .hysteria2, .anytls, .snell, .socks5, .http, .masque, .ssh, .trustTunnel, .mieru
                 ].contains(kind)
                     ? (normalizedSecret.isEmpty ? nil : normalizedSecret)
                     : nil),
             uuid: [.vmess, .vless, .tuic].contains(kind) ? normalizedSecret : nil,
-            username: [.socks5, .http, .masque, .ssh, .trustTunnel].contains(kind) && !normalizedUsername.isEmpty
+            username: [.socks5, .http, .masque, .ssh, .trustTunnel, .mieru].contains(kind) && !normalizedUsername.isEmpty
                 ? normalizedUsername
                 : nil,
             transport: [.vmess, .vless, .trojan].contains(kind) && !normalizedTransport.isEmpty
@@ -612,7 +626,10 @@ struct ManualNodeDraft: Equatable {
             trustTunnel: kind == .trustTunnel ? TrustTunnelOptions(
                 quic: trustTunnelQUIC,
                 clientRandomAuthKey: normalizedTrustTunnelAuthKey.isEmpty ? nil : normalizedTrustTunnelAuthKey
-            ) : nil
+            ) : nil,
+            mieru: kind == .mieru
+                ? MieruOptions(transport: MieruOptions.transports.contains(mieruTransport) ? mieruTransport : "TCP")
+                : nil
         )
         if let shadowTLS, [.shadowsocks, .snell].contains(kind) {
             node.plugin = "shadow-tls"
@@ -657,6 +674,16 @@ struct ManualNodeDraft: Equatable {
         }
         if kind != .masque, node.shadowTLS == nil {
             node.udpRelayEnabled = preserved.udpRelayEnabled
+        }
+        if kind == .mieru, let original = preserved.mieru, var mieru = node.mieru {
+            mieru.multiplexing = original.multiplexing
+            mieru.handshakeMode = original.handshakeMode
+            mieru.trafficPattern = original.trafficPattern
+            // The range only survives while the port is still its first port.
+            if let range = original.portRange, SubscriptionParser.mieruPortRangeStart(range) == node.port {
+                mieru.portRange = range
+            }
+            node.mieru = mieru
         }
         if kind == .ssh, let original = preserved.ssh, var ssh = node.ssh {
             ssh.hostKeyAlgorithms = original.hostKeyAlgorithms

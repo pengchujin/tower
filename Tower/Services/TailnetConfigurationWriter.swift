@@ -16,6 +16,9 @@ struct TailnetExport: Hashable, Sendable {
 /// 5.21+, Stash 3.6+) still get the rules — Stash 3.4 does not, mihomo and
 /// sing-box never do, and subnet routes always need one.
 ///
+/// Loon 3.5.4 (1016) gets the same rules; its own `magic-dns` routing covers
+/// device names but not subnet routes.
+///
 /// The auth key goes to every client except Surge. Surge signs in from its
 /// policy editor and keys its state to the auth key when one is present, so
 /// writing it there would register a new machine beside the one the user
@@ -30,7 +33,7 @@ struct TailnetExport: Hashable, Sendable {
 /// Karing have no Tailscale outbound.
 struct TailnetConfigurationWriter {
     enum Flavor: Equatable {
-        case surge, stash, mihomo, singBox
+        case surge, loon, stash, mihomo, singBox
     }
 
     static func flavor(for target: ClientTarget) -> Flavor? {
@@ -39,9 +42,11 @@ struct TailnetConfigurationWriter {
         case .clash: .stash
         case .clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi: .mihomo
         case .singBox: .singBox
+        // Loon 3.5.4 (1016) documents a `tailscale` node (nsloon.app/docs/Node).
+        case .loon: .loon
         // Pharos Pro signs in to Tailscale from its own home screen (1.8.8
         // build 78); a profile-level Tailscale proxy is not documented.
-        case .shadowrocket, .loon, .quanx, .hiddify, .egern, .v2box, .anywhere, .karing, .pharos: nil
+        case .shadowrocket, .quanx, .hiddify, .egern, .v2box, .anywhere, .karing, .pharos: nil
         }
     }
 
@@ -74,6 +79,8 @@ struct TailnetConfigurationWriter {
             switch flavor {
             case .surge:
                 content = surge(content, export: export, name: name, hostname: hostname)
+            case .loon:
+                content = loon(content, export: export, name: name, hostname: hostname)
             case .stash, .mihomo:
                 content = clash(content, export: export, name: name, hostname: hostname, flavor: flavor)
             case .singBox:
@@ -85,8 +92,9 @@ struct TailnetConfigurationWriter {
     }
 
     private func notes(flavor: Flavor, target: ClientTarget, export: TailnetExport, name: String) -> [String] {
-        // Signing in from Surge's policy editor is the normal path, not a problem.
-        guard flavor != .surge else { return [] }
+        // Surge signs in from its policy editor and Loon from a notification
+        // that opens the browser: neither needs the auth key.
+        guard flavor != .surge, flavor != .loon else { return [] }
         var notes: [String] = []
         if export.authKey == nil {
             notes.append(String(localized: "“\(name)”没有 Auth Key：\(target.name) 暂时不能在客户端里登录 Tailscale，请在塔台里填写 Auth Key。"))
@@ -140,6 +148,37 @@ struct TailnetConfigurationWriter {
         section.append("hostname = \(hostname)")
         while lines.last == "" { lines.removeLast() }
         return (lines + section).joined(separator: "\n") + "\n"
+    }
+
+    // MARK: - Loon
+
+    /// Loon 3.5.4 (1016): `名称 = tailscale,auth-key="…",hostname=…`. Without
+    /// `auth-key` Loon fetches a web sign-in link on first use and keeps the
+    /// identity afterwards. Its `magic-dns` option adds rules for the device
+    /// names on its own, but subnet routes still need explicit rules, and
+    /// Loon matches local rules before remote ones, so the rules go first.
+    private func loon(_ content: String, export: TailnetExport, name: String, hostname: String) -> String {
+        let connection = export.connection
+        var lines = content.components(separatedBy: "\n")
+        var fields = ["\(name) = tailscale"]
+        if let key = export.authKey { fields.append("auth-key=\(ConfigurationGenerator.loonQuoted(key))") }
+        if let url = connection.customControlURL { fields.append("control-url=\(ConfigurationGenerator.loonQuoted(url))") }
+        fields.append("hostname=\(hostname)")
+        fields.append("accept-routes=true")
+        let policy = fields.joined(separator: ",")
+        if let index = lines.firstIndex(of: "[Proxy]") {
+            lines.insert(policy, at: index + 1)
+        } else if let index = lines.firstIndex(of: "[Remote Proxy]") ?? lines.firstIndex(of: "[Proxy Group]") ?? lines.firstIndex(of: "[Rule]") {
+            lines.insert(contentsOf: ["[Proxy]", policy, ""], at: index)
+        }
+        let route = routes(for: connection)
+        let rules = route.domains.map { "DOMAIN-SUFFIX,\($0),\(name)" }
+            + route.ipv4.map { "IP-CIDR,\($0),\(name),no-resolve" }
+            + route.ipv6.map { "IP-CIDR6,\($0),\(name),no-resolve" }
+        if let index = lines.firstIndex(of: "[Rule]") {
+            lines.insert(contentsOf: rules, at: index + 1)
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Stash and mihomo
@@ -234,7 +273,7 @@ struct TailnetConfigurationWriter {
     private func existingNames(in content: String, flavor: Flavor) -> Set<String> {
         var names: Set<String> = ["DIRECT", "REJECT", "direct", "reject"]
         switch flavor {
-        case .surge:
+        case .surge, .loon:
             var inPolicySection = false
             for line in content.components(separatedBy: "\n") {
                 if line.hasPrefix("[") {

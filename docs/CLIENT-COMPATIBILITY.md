@@ -121,6 +121,7 @@ Karing 验收结论（2026-09-18）：官方示例虽有 ShadowTLS 字段，但�
 - **Loon `DOMAIN-WILDCARD`**（3.5.3，build 1008+）：`*.x` 仍改写成「后缀 x 且不是 x」的逻辑规则，旧版 Loon 也能读；其他 `*` / `?` 通配原样写 `DOMAIN-WILDCARD`，不再丢弃。
 - **Loon gRPC**（3.5.4，[节点文档](https://nsloon.app/docs/Node/#grpc)）：VMess / VLESS / Trojan 的 gRPC 写 `transport=grpc`、`grpc-service-name`（原值）、`host`（authority），支持 TLS、REALITY，VMess / VLESS 另支持 h2c（`over-tls=false`；塔台的 Trojan 一律 TLS，明文 `trojan://` 导入时就被拒绝）；带 Vision `flow` 的 VLESS gRPC 跳过计数（Loon 要求同时开 VLESS Encryption）。`grpc-mode` 按默认 gun。Loon 3.5.3 及更早不认识 gRPC，需升级。
 - **Loon Snell / Gecko / XHTTP / VLESS Encryption**（3.5.4，[节点文档](https://nsloon.app/docs/Node/)）：Snell 只写 v4/v5（`obfs-name` none / http），其他版本、TLS 混淆、ShadowTLS 跳过；Hy2 Gecko 写 `gecko-password`；VLESS XHTTP 写 `path` / `host` / `xhttp-mode`；VLESS Encryption 拆成 `encryption-mode` / `-rtt` / `-public-keys` / `-padding`，Vision 只在开了 Encryption 时才写到 gRPC / XHTTP 上。都需要 Loon 3.5.4。
+- **Loon TLS 的 `sni`**：Loon 现行文档所有 TLS 节点都写 `sni`，旧的 `tls-name` 不再出现在文档里，Trojan / Hy2 / AnyTLS / VMess / VLESS 一律改写 `sni`（2026-12-11）。
 - **Snell v6 `mode`**：Surge 手册要求和服务端一致。塔台不保存 mode，`default`（或不写）照常导入；`unshaped`、`unsafe-raw` 拒绝导入并计入跳过数。
 - **mihomo 系 Snell v6**：只给内核已是 mihomo 1.19.34 的客户端写 `version: 6`：「Clash」App 1.0.18 起（[clash.md Snell](https://clash.md/zh/guide/config/outbound/snell)）、FlClash 0.9.4 起（发布说明）、Clash Party 2.0.5 起（发布说明没写内核版本，按其打包脚本拉取 mihomo 最新正式版推断，待真机确认）。v6 节点带 HTTP/TLS obfs，或 PSK 不在 12–255 字节内，跳过并计数（mihomo 1.19.34 `-t` 对这两种都报错）。Verge、ClashMac、Clash Mi 的内核仍早于 1.19.34，遇到 `version: 6` 整份配置都加载不了，继续跳过 v6；FlClash / Clash Party 更早的版本同样加载不了，需要升级。
 - **Surge VLESS**（iOS 6.0.0+ / Mac 6.12.0+，[手册](https://manual.nssurge.com/policies/vless.html)、[发布说明](https://nssurge.com/surge-ios-6/release-notes)）：RAW（无 / TLS / REALITY）、WebSocket 与 HTTPUpgrade（无 / TLS）、gRPC（TLS / REALITY）、XHTTP（无 / TLS / REALITY）、VLESS Encryption（`mlkem768x25519plus`）、Vision；mKCP、其他组合跳过计数。VMess / Trojan 的 HTTPUpgrade 写 `ws=true, ws-http-upgrade=true`，TrustTunnel 的 `client-random-auth-key` 也照写。导出文件、一键导入和订阅给出同一份配置，Surge iOS 5.x / Mac 6.11 及更早遇到这些节点会整份配置解析失败，需升级。
@@ -128,6 +129,17 @@ Karing 验收结论（2026-09-18）：官方示例虽有 ShadowTLS 字段，但�
 - **INI 系节点名里的 `//`**：Surge 把行首的 `//` 和前面带空格的 ` //` 当作注释（[profile/format](https://manual.nssurge.com/profile/format.md)），`confName` 把 `//` 换成全角 `／／`，和 `#`、`;` 的处理一致。
 - **VLESS XHTTP 的额外设置**：分享链接里非空的 `extra`、Clash YAML `xhttp-opts` 里 path / host / mode / Host 头以外的字段（`download-settings`、`xmux`、填充等）表达不了，拒绝导入并计数。
 - **Egern SSR**（2.21.0）：按 Sub-Store Egern producer 写 `type: shadowsocksr`、`method` / `protocol` / `protocol_param` / `obfs` / `obfs_param`。只放行流加密和它列出的协议 / 混淆插件，其余跳过。Egern 官方文档还没写 SSR。
+
+### mieru（未发布）
+
+从 mihomo / Stash 的 `type: mieru` 和 mieru 的简单分享链接 `mierus://用户名:密码@服务器?profile=…&port=…&protocol=TCP|UDP` 导入（`port` / `protocol` 可重复、按位置配对，塔台取第一个 TCP 绑定；端口区间时节点端口取区间起点）。完整的 `mieru://`（二进制 protobuf）不解析。`multiplexing`、`handshake-mode`、`traffic-pattern` 只接受 mieru 自己的取值，其他值拒绝导入并计数；手动添加只有用户名、密码和 TCP / UDP。
+
+| 导出目标 | 写法 |
+| --- | --- |
+| Clash 系、Clash Mi、Stash | `type: mieru`，`port` 或 `port-range`、`transport`、`username`、`password`、`udp`，可选 `multiplexing` / `handshake-mode` / `traffic-pattern`（[mihomo](https://wiki.metacubex.one/en/config/proxies/mieru/)、[Stash](https://stash.wiki/en/proxy-protocols/proxy-types)） |
+| Loon（3.5.4+） | `名称 = mieru,服务器,端口,"用户名","密码"`，`udp`、可选 `traffic-pattern`；文档只支持 TCP，UDP 传输的节点跳过计数 |
+| QuanX（1.9.0+） | `mieru=服务器:端口, username=…, password=…, udp-relay=…`，开 UDP 时同时写 `udp-over-tcp=true`（[sample.conf](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf)：mieru 的 UDP 只走 TCP 上的 UDP-over-TCP）；UDP 传输、带 `traffic-pattern` 的节点跳过计数（QuanX 用自己固定的填充，没有对应字段）；多路复用、握手模式是客户端偏好，不写 |
+| Surge、Shadowrocket、sing-box MT、Hiddify、Egern、Karing、Pharos Pro、V2Box、Anywhere | 跳过（官方文档没有 mieru） |
 
 ### SSH 与 TrustTunnel（未发布）
 
@@ -145,4 +157,4 @@ Karing 验收结论（2026-09-18）：官方示例虽有 ShadowTLS 字段，但�
 
 ### Tailscale 内网（未发布）
 
-只写进完整配置，不是节点，不进任何策略组。支持 Surge、Stash、Clash 系（mihomo）和 sing-box MT；Shadowrocket、Loon、QuanX、Egern、Hiddify、Karing、Pharos Pro 跳过并提示（Pharos Pro 在自己的首页登录 Tailscale）。Auth Key 只存本机钥匙串，会写给 Stash、mihomo 和 sing-box，永远不写给 Surge（Surge 在自己的策略编辑页里登录）。各客户端写法见 [TAILSCALE](TAILSCALE.md)。
+只写进完整配置，不是节点，不进任何策略组。支持 Surge、Stash、Clash 系（mihomo）、sing-box MT 和 Loon（3.5.4+）；Shadowrocket、QuanX、Egern、Hiddify、Karing、Pharos Pro 跳过并提示（Pharos Pro 在自己的首页登录 Tailscale）。Auth Key 只存本机钥匙串，会写给 Stash、mihomo、sing-box 和 Loon（Loon 没有 Key 时可在浏览器登录），永远不写给 Surge（Surge 在自己的策略编辑页里登录）。各客户端写法见 [TAILSCALE](TAILSCALE.md)。

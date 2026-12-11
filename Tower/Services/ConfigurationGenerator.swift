@@ -1064,6 +1064,13 @@ struct ConfigurationGenerator {
             if Self.loonVLESSEncryption(encryption) == nil { return false }
         } else if node.kind == .vless, node.vlessEncryption != nil,
            ![.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) { return false }
+        // Loon's mieru node is TCP transport only (nsloon.app/docs/Node).
+        if node.kind == .mieru, target == .loon, node.mieru?.transport != "TCP" { return false }
+        // Quantumult X sample.conf: mieru over TCP, with its own fixed
+        // printable-ASCII padding and no traffic-pattern key, so a node
+        // that sets one would not behave as configured.
+        if node.kind == .mieru, target == .quanx,
+           node.mieru?.transport != "TCP" || node.mieru?.trafficPattern != nil { return false }
         // Loon 3.5.4 (1017) documents Snell `version=4` / `5` only, with
         // `obfs-name` none or http (nsloon.app/docs/Node). Without an explicit
         // version the node may be v1–v3, which Loon would read differently.
@@ -2865,6 +2872,22 @@ struct ConfigurationGenerator {
                 if node.udpRelayEnabled == true { values.append("    udp: true") }
                 appendClashClientFingerprint(node, to: &values)
             }
+        case .mieru:
+            // wiki.metacubex.one/en/config/proxies/mieru and stash.wiki (Stash
+            // iOS 3.6+ / macOS 4.3+) spell these alike. `port` and
+            // `port-range` cannot both be written.
+            let options = node.mieru ?? MieruOptions()
+            if let range = options.portRange {
+                values.removeAll { $0.hasPrefix("    port: ") }
+                values.append("    port-range: \(yaml(range))")
+            }
+            values.append("    transport: \(options.transport)")
+            values.append("    username: \(yaml(node.username ?? ""))")
+            values.append("    password: \(yaml(node.password ?? ""))")
+            values.append("    udp: \(node.udpRelayEnabled ?? true)")
+            if let value = options.multiplexing { values.append("    multiplexing: \(value)") }
+            if let value = options.handshakeMode { values.append("    handshake-mode: \(value)") }
+            if let value = options.trafficPattern { values.append("    traffic-pattern: \(yaml(value))") }
         case .unknown:
             break
         }
@@ -3376,7 +3399,8 @@ struct ConfigurationGenerator {
             if node.trustTunnel?.quic == true { components.append("h3=true") }
             appendValue(node.trustTunnel?.clientRandomAuthKey, key: "client-random-auth-key", to: &components)
             appendSurgeTLS(node, includeTLSFlag: false, to: &components)
-        case .unknown:
+        // No mieru policy in Surge; `supports` filters it out first.
+        case .mieru, .unknown:
             components = ["direct"]
         }
         if !shadowrocket {
@@ -3862,7 +3886,7 @@ struct ConfigurationGenerator {
                 appendQuotedALPN(node, to: &values)
             }
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
-            appendValue(node.sni, key: "tls-name", to: &values)
+            appendValue(node.sni, key: "sni", to: &values)
             values.append("udp=true")
         case .hysteria2:
             values = ["Hysteria2", node.server, "\(node.port)", loonQuoted(node.password ?? "")]
@@ -3883,7 +3907,7 @@ struct ConfigurationGenerator {
                 values.append("server-ports=\(loonQuoted(hopping.map { $0.replacingOccurrences(of: "-", with: ":") }.joined(separator: ",")))")
             }
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
-            appendValue(node.sni, key: "tls-name", to: &values)
+            appendValue(node.sni, key: "sni", to: &values)
             values += ["udp=true", "fast-open=true"]
         case .wireguard:
             // nsloon.app/docs/Node writes both addresses bare. An IPv6-only
@@ -3919,7 +3943,7 @@ struct ConfigurationGenerator {
         case .anytls:
             values = ["anytls", node.server, "\(node.port)", loonQuoted(node.password ?? "")]
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
-            appendValue(node.sni, key: "tls-name", to: &values)
+            appendValue(node.sni, key: "sni", to: &values)
             values.append("udp=true")
         case .socks5:
             values = ["Socks5", node.server, "\(node.port)"]
@@ -3941,14 +3965,21 @@ struct ConfigurationGenerator {
             }
         // Loon implements neither, and writes(_:to:excluding:) filters them
         // out before generation, so this branch is defensive only.
+        case .mieru:
+            // nsloon.app/docs/Node: `mieru,服务器,端口,"用户名","密码"`, TCP
+            // transport only (`writes` skips UDP), one port: the server
+            // listens on the whole range, so its first port is enough.
+            // Multiplexing and the handshake mode are client preferences
+            // Loon does not document, so Loon's defaults apply.
+            values = ["mieru", node.server, "\(node.port)", loonQuoted(node.username ?? ""), loonQuoted(node.password ?? "")]
+            values.append("udp=\(node.udpRelayEnabled ?? true)")
+            appendValue(node.mieru?.trafficPattern, key: "traffic-pattern", to: &values)
         case .hysteria, .tuic, .masque, .ssh, .trustTunnel, .unknown:
             values = ["Direct"]
         }
         // Confirmed in Loon on device: these TLS protocols also accept
         // Reality's public key and short id, not only VLESS.
         if [.anytls, .trojan].contains(node.kind), node.usesReality {
-            values.removeAll { $0.hasPrefix("tls-name=") }
-            appendValue(node.sni, key: "sni", to: &values)
             values.append("public-key=\(loonQuoted(node.realityPublicKey ?? ""))")
             appendValue(node.realityShortID, key: "short-id", to: &values)
             appendValue(loonTLSProfile(node), key: "tls-profile", to: &values)
@@ -4025,7 +4056,9 @@ struct ConfigurationGenerator {
         // as the Trojan / AnyTLS branch already writes. A node whose stored
         // TLS flag is false still needs `over-tls=true` for Reality.
         values.append("over-tls=\(node.tls || node.usesReality)")
-        appendValue(node.sni, key: node.usesReality ? "sni" : "tls-name", to: &values)
+        // nsloon.app/docs/Node (3.5.4) writes `sni` for every TLS node; the
+        // older `tls-name` is no longer documented.
+        appendValue(node.sni, key: "sni", to: &values)
         if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
         // Loon leaves UDP off unless asked, so VMess and VLESS nodes silently
         // sent no UDP through the proxy while SS and Trojan did.
@@ -4273,6 +4306,15 @@ struct ConfigurationGenerator {
             prefix = "http"
             appendValue(node.username, key: "username", to: &values)
             appendValue(node.password, key: "password", to: &values)
+        case .mieru:
+            // sample.conf: plain TCP mieru. Its UDP relay rides mieru's own
+            // UDP-over-TCP, so both keys go together. Multiplexing and the
+            // handshake mode are client-side preferences with no key here.
+            prefix = "mieru"
+            values += ["username=\(confValue(node.username ?? ""))", "password=\(confValue(node.password ?? ""))"]
+            let udp = node.udpRelayEnabled ?? true
+            values.append("udp-relay=\(udp)")
+            if udp { values.append("udp-over-tcp=true") }
 
         // Quantumult X implements none of these, and writes(_:to:excluding:)
         // filters them out before generation, so this is defensive only.
@@ -4766,7 +4808,9 @@ struct ConfigurationGenerator {
         values.append("alpn=" + (protocols.count == 1 ? confValue(protocols[0]) : loonQuoted(protocols.joined(separator: ","))))
     }
 
-    private func loonQuoted(_ value: String) -> String {
+    private func loonQuoted(_ value: String) -> String { Self.loonQuoted(value) }
+
+    static func loonQuoted(_ value: String) -> String {
         let escaped = collapsingLineBreaks(value)
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -5369,7 +5413,7 @@ extension ConfigurationGenerator {
             if !options.hostKeys.isEmpty { outbound["host_key"] = options.hostKeys }
             if !options.hostKeyAlgorithms.isEmpty { outbound["host_key_algorithms"] = options.hostKeyAlgorithms }
         // Official sing-box has no TrustTunnel outbound (only Hiddify's fork).
-        case .masque, .trustTunnel, .unknown:
+        case .masque, .trustTunnel, .mieru, .unknown:
             return nil
         }
 
@@ -6137,7 +6181,7 @@ extension ConfigurationGenerator {
             if let key = node.ssh?.privateKey, !key.isEmpty { body.append("      private_key: \(yamlMultiline(key))") }
             let hostKeys = node.ssh?.hostKeys ?? []
             if !hostKeys.isEmpty { body.append("      host_keys: \(yamlList(hostKeys))") }
-        case .hysteria, .masque, .trustTunnel, .unknown:
+        case .hysteria, .masque, .trustTunnel, .mieru, .unknown:
             // supports(_:) filters these out; this keeps the switch total.
             return nil
         }

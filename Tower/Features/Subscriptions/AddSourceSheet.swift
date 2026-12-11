@@ -350,7 +350,7 @@ struct AddSourceSheet: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
-            if [.ssh, .trustTunnel].contains(manualDraft.kind) {
+            if [.ssh, .trustTunnel, .mieru].contains(manualDraft.kind) {
                 TextField("用户名", text: $manualDraft.username)
                     .focused($focusedField, equals: .manual("username"))
                     .textInputAutocapitalization(.never)
@@ -561,6 +561,17 @@ struct AddSourceSheet: View {
                 Text(verbatim: "SSH")
             } footer: {
                 Text("填写服务器公钥后会校验服务器身份。Surge 不支持私钥登录，Stash 不支持校验服务器公钥。")
+            }
+        }
+
+        if manualDraft.kind == .mieru {
+            Section {
+                Picker("传输协议", selection: $manualDraft.mieruTransport) {
+                    Text(verbatim: "TCP").tag("TCP")
+                    Text(verbatim: "UDP").tag("UDP")
+                }
+            } header: {
+                Text(verbatim: "mieru")
             }
         }
 
@@ -780,7 +791,7 @@ struct AddSourceSheet: View {
            blank(manualDraft.username) || (blank(manualDraft.secret) && blank(manualDraft.sshPrivateKey)) {
             return true
         }
-        if manualDraft.kind == .trustTunnel, blank(manualDraft.username) || blank(manualDraft.secret) {
+        if [.trustTunnel, .mieru].contains(manualDraft.kind), blank(manualDraft.username) || blank(manualDraft.secret) {
             return true
         }
         if manualDraft.kind == .tuic, blank(manualDraft.password) { return true }
@@ -814,7 +825,7 @@ struct AddSourceSheet: View {
         case .hysteria: String(localized: "认证密码")
         case .wireguard: String(localized: "WireGuard 密钥")
         case .socks5, .http, .masque, .ssh: String(localized: "密码（可选）")
-        case .trustTunnel: String(localized: "密码")
+        case .trustTunnel, .mieru: String(localized: "密码")
         default: String(localized: "认证信息")
         }
     }

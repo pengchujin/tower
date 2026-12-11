@@ -85,8 +85,30 @@ struct ProxyNodeShareLinkGenerator {
         case .trustTunnel where node.trustTunnel?.clientRandomAuthKey != nil:
             ConfigurationGenerator().snellShareLine(node)
         case .ssh, .trustTunnel: ConfigurationGenerator().clashShareSnippet(node)
+        case .mieru: mieruLink(for: node) ?? original
         case .unknown: original
         }
+    }
+
+    /// mieru's simple sharing link, the form Tower reads back
+    /// (github.com/enfein/mieru docs/client-install.md).
+    private func mieruLink(for node: ProxyNode) -> String? {
+        guard let username = node.username, let password = node.password else { return nil }
+        let options = node.mieru ?? MieruOptions()
+        var components = URLComponents()
+        components.scheme = "mierus"
+        components.user = username
+        components.password = password
+        components.host = formattedHost(node.server)
+        components.fragment = node.name
+        var items = [URLQueryItem(name: "profile", value: "default"),
+                     URLQueryItem(name: "port", value: options.portRange ?? String(node.port)),
+                     URLQueryItem(name: "protocol", value: options.transport)]
+        if let value = options.multiplexing { items.append(URLQueryItem(name: "multiplexing", value: value)) }
+        if let value = options.handshakeMode { items.append(URLQueryItem(name: "handshake-mode", value: value)) }
+        if let value = options.trafficPattern { items.append(URLQueryItem(name: "traffic-pattern", value: value)) }
+        components.queryItems = items
+        return components.string
     }
 
     private func isReusable(_ value: String) -> Bool {

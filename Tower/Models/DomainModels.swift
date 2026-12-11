@@ -477,6 +477,8 @@ enum ProxyKind: String, Codable, CaseIterable, Identifiable {
     case ssh
     /// AdGuard's TrustTunnel: HTTP/2 over TLS, or HTTP/3 with `quic`.
     case trustTunnel = "trusttunnel"
+    /// mieru (github.com/enfein/mieru): its own TCP or UDP transport.
+    case mieru
     case unknown
 
     /// A protocol added by a newer build must not make the whole snapshot
@@ -506,6 +508,7 @@ enum ProxyKind: String, Codable, CaseIterable, Identifiable {
         case .http: "HTTP"
         case .ssh: "SSH"
         case .trustTunnel: "TrustTunnel"
+        case .mieru: "mieru"
         case .unknown: String(localized: "未知协议")
         }
     }
@@ -538,6 +541,7 @@ enum ProxyKind: String, Codable, CaseIterable, Identifiable {
         case .http: .system("globe")
         case .ssh: .system("terminal.fill")
         case .trustTunnel: .system("checkmark.shield.fill")
+        case .mieru: .system("m.circle.fill")
         case .unknown: .system("questionmark.circle.fill")
         }
     }
@@ -583,6 +587,31 @@ struct TrustTunnelOptions: Codable, Hashable {
     /// Hex with an even number of digits, as the server's rule expects.
     static func isValidClientRandomAuthKey(_ value: String) -> Bool {
         !value.isEmpty && value.count.isMultiple(of: 2) && value.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+}
+
+/// mieru's client settings as mihomo, Stash and Loon spell them
+/// (wiki.metacubex.one/en/config/proxies/mieru, stash.wiki, nsloon.app).
+/// `traffic-pattern` changes what goes on the wire and must match the
+/// server; multiplexing and the handshake mode are client preferences.
+struct MieruOptions: Codable, Hashable {
+    /// How the client reaches the server: `TCP` or `UDP`.
+    var transport: String = "TCP"
+    /// `2012-2022`: the server listens on every port in it, and the node's
+    /// `port` is the first one, so a client without ranges still connects.
+    var portRange: String?
+    var multiplexing: String?
+    var handshakeMode: String?
+    /// Base64 protobuf from `mieru export traffic-pattern`.
+    var trafficPattern: String?
+
+    static let transports: Set<String> = ["TCP", "UDP"]
+    static let multiplexingLevels: Set<String> = ["MULTIPLEXING_OFF", "MULTIPLEXING_LOW", "MULTIPLEXING_MIDDLE", "MULTIPLEXING_HIGH"]
+    static let handshakeModes: Set<String> = ["HANDSHAKE_STANDARD", "HANDSHAKE_NO_WAIT"]
+
+    var identity: String {
+        ["mieru", transport, portRange ?? "", multiplexing ?? "", handshakeMode ?? "", trafficPattern ?? ""]
+            .joined(separator: "\u{1E}")
     }
 }
 
@@ -635,6 +664,7 @@ struct ProxyNode: Identifiable, Codable, Hashable {
     var masque: MASQUEOptions?
     var ssh: SSHOptions?
     var trustTunnel: TrustTunnelOptions?
+    var mieru: MieruOptions?
     var tls: Bool
     var sni: String?
     var hostHeader: String?
@@ -777,7 +807,8 @@ struct ProxyNode: Identifiable, Codable, Hashable {
         vlessEncryption: String? = nil,
         realitySupportsX25519MLKEM768: Bool? = nil,
         ssh: SSHOptions? = nil,
-        trustTunnel: TrustTunnelOptions? = nil
+        trustTunnel: TrustTunnelOptions? = nil,
+        mieru: MieruOptions? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -837,6 +868,7 @@ struct ProxyNode: Identifiable, Codable, Hashable {
         self.realitySupportsX25519MLKEM768 = realitySupportsX25519MLKEM768
         self.ssh = ssh
         self.trustTunnel = trustTunnel
+        self.mieru = mieru
     }
 
     var endpoint: String {
@@ -896,6 +928,7 @@ struct ProxyNode: Identifiable, Codable, Hashable {
         if let trustTunnel {
             fields.append(contentsOf: ["trusttunnel", trustTunnel.quic ? "quic" : "h2", trustTunnel.clientRandomAuthKey ?? ""])
         }
+        if let mieru { fields.append(mieru.identity) }
         return fields.joined(separator: "\u{1F}")
     }
 
@@ -1115,6 +1148,7 @@ struct ProxyNode: Identifiable, Codable, Hashable {
         case .http: tls ? "HTTPS" : "HTTP"
         case .ssh: "SSH"
         case .trustTunnel: trustTunnel?.quic == true ? "TrustTunnel H3" : "TrustTunnel"
+        case .mieru: mieru?.transport == "UDP" ? "mieru UDP" : "mieru"
         case .unknown: "未知协议"
         }
     }
@@ -1673,31 +1707,37 @@ enum ClientTarget: String, CaseIterable, Identifiable, Codable {
             [.shadowsocks, .vmess, .vless, .trojan, .hysteria2, .tuic, .wireguard, .anytls, .snell, .socks5, .http,
              .ssh, .trustTunnel].contains(kind)
         case .shadowrocket:
-            kind != .unknown
+            // mieru only has Sub-Store's reading of a Shadowrocket URI dialect,
+            // no Shadowrocket documentation.
+            kind != .unknown && kind != .mieru
         case .loon:
             // Neither TUIC nor Hysteria 1 has a Loon server type; both are
             // skipped and counted rather than written as something else.
             // Snell v4/v5 from Loon 3.5.4 (1017), nsloon.app/docs/Node; the
             // versions and obfs it takes are checked by the generator.
-            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .wireguard, .anytls, .snell, .socks5, .http].contains(kind)
+            // mieru (TCP transport only) is also documented there.
+            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .wireguard, .anytls, .snell, .socks5, .http,
+             .mieru].contains(kind)
         case .quanx:
             // Hysteria 2 arrived in Quantumult X 1.9.0 (App Store 2026-12-03).
             // Older builds fail the whole import with "配置文件语法错误" on a
             // `hysteria2=` line. sample.conf still has no Hysteria, so the
             // syntax follows the TestFlight notes (t.me/QuanXNews/447, /452);
             // see `ConfigurationGenerator.quanXNode`.
-            // TUIC and Hysteria 1 have no server type there.
-            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .anytls, .socks5, .http].contains(kind)
+            // TUIC and Hysteria 1 have no server type there. mieru is in
+            // sample.conf (TCP only; `writes` skips UDP transport).
+            [.shadowsocks, .shadowsocksR, .vmess, .vless, .trojan, .hysteria2, .anytls, .socks5, .http, .mieru].contains(kind)
         case .hiddify:
             // Hiddify's shipped core rejects Snell and removed ShadowsocksR.
             // Skip and count them rather than creating unusable outbounds.
             // TrustTunnel exists only in an unreleased Hiddify core fork.
-            kind != .unknown && kind != .snell && kind != .shadowsocksR && kind != .trustTunnel
+            kind != .unknown && kind != .snell && kind != .shadowsocksR && kind != .trustTunnel && kind != .mieru
         case .singBox:
             // Official sing-box supports Snell but has no ShadowsocksR
             // outbound. Snell version validation is applied by the generator.
             // Official sing-box has no TrustTunnel outbound.
-            kind != .unknown && kind != .shadowsocksR && kind != .trustTunnel
+            // Official sing-box has no mieru outbound either.
+            kind != .unknown && kind != .shadowsocksR && kind != .trustTunnel && kind != .mieru
         case .egern:
             // Egern's own producer lists tuic but no hysteria 1.
             // SSH arrived in Egern 2.20, ShadowsocksR in 2.21 (stream

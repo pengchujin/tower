@@ -69,8 +69,8 @@ final class AnyTLSTests: XCTestCase {
             .surge: ["anytls, node.example.com, 40500", "password=pass-word-1234", "sni=cover.example.com"],
             .shadowrocket: ["type: anytls", "password: \"pass-word-1234\"", "client-fingerprint: \"chrome\""],
             // Loon takes the password as a quoted positional field and names
-            // the SNI tls-name.
-            .loon: ["anytls,node.example.com,40500,\"pass-word-1234\"", "tls-name=cover.example.com"],
+            // the SNI as `sni`.
+            .loon: ["anytls,node.example.com,40500,\"pass-word-1234\"", "sni=cover.example.com"],
             .quanx: ["anytls=node.example.com:40500", "password=pass-word-1234", "tls-host=cover.example.com"]
         ]
 
