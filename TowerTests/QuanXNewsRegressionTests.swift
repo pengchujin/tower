@@ -162,6 +162,23 @@ final class QuanXNewsRegressionTests: XCTestCase {
         }
     }
 
+    /// Egern 2.22.0 refuses Snell v4/v5 with TLS obfs; v1–v3 are still exported.
+    func testEgernSkipsSnellV4V5WithTLSObfs() {
+        let generator = ConfigurationGenerator()
+        func snell(_ version: Int, _ obfs: String) -> ProxyNode {
+            ProxyNode(kind: .snell, name: "Snell v\(version) \(obfs)", server: "example.com", port: 443,
+                      password: "fixture", obfs: obfs, obfsParam: "bing.com", version: version, rawURI: "")
+        }
+        for version in [4, 5] {
+            let result = generator.generate(nodes: [snell(version, "tls")], preset: RulePreset.builtIns[0], target: .egern)
+            XCTAssertEqual(result.skippedNodeCount, 1, "v\(version)")
+            XCTAssertEqual(generator.generate(nodes: [snell(version, "http")], preset: RulePreset.builtIns[0], target: .egern)
+                .supportedNodeCount, 1, "v\(version)")
+        }
+        let v3 = generator.generate(nodes: [snell(3, "tls")], preset: RulePreset.builtIns[0], target: .egern)
+        XCTAssertEqual(v3.supportedNodeCount, 1)
+    }
+
     func testShadowrocketYAMLPreservesRealityAndTLS() throws {
         for kind: ProxyKind in [.anytls, .socks5, .http, .shadowsocks] {
             var node = ProxyNode(kind: kind, name: "TLS Fixture", server: "proxy.example.com", port: 443,

@@ -434,7 +434,9 @@ final class ProtocolAuditTests: XCTestCase {
         XCTAssertTrue(content([node], .surge).contains("encryption=\(key)"))
         // Loon 3.5.4 splits it into `encryption-*` parameters.
         XCTAssertTrue(content([node], .loon).contains("encryption-mode=native,encryption-rtt=0rtt,encryption-public-keys=fixture-key"))
-        for target in [ClientTarget.quanx, .singBox, .shadowrocket, .egern] {
+        // Egern 2.22.0 takes the client string as `encryption`.
+        XCTAssertTrue(content([node], .egern).contains("      encryption: \"\(key)\""))
+        for target in [ClientTarget.quanx, .singBox, .shadowrocket] {
             XCTAssertFalse(content([node], target).contains("v.example.com"), target.name)
         }
         let link = ProxyNodeShareLinkGenerator().canonicalLink(for: node)

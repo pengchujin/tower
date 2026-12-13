@@ -1060,8 +1060,12 @@ struct ConfigurationGenerator {
         // Loon 3.5.4 splits the same value into `encryption-mode` / `-rtt` /
         // `-public-keys` / `-padding` (nsloon.app/docs/Node); `loonVLESSEncryption`
         // returns nil for anything it cannot split faithfully.
+        // Egern 2.22.0 takes the same Xray client string as `encryption`
+        // (Egern's Sub-Store producer, PR #690, validates the same shape).
         if node.kind == .vless, let encryption = node.vlessEncryption, target == .loon {
             if Self.loonVLESSEncryption(encryption) == nil { return false }
+        } else if node.kind == .vless, let encryption = node.vlessEncryption, target == .egern {
+            if !Self.surgeAcceptsVLESSEncryption(encryption) { return false }
         } else if node.kind == .vless, node.vlessEncryption != nil,
            ![.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) { return false }
         // Loon's mieru node is TCP transport only (nsloon.app/docs/Node).
@@ -1112,6 +1116,20 @@ struct ConfigurationGenerator {
         }
         // Egern has no native ordinary SS-over-TLS transport. Never strip it.
         if target == .egern, node.kind == .shadowsocks, node.tls { return false }
+        // Egern 2.22.0 added Snell v6 (App Store notes, 2026-12-11; field
+        // names from Egern's own Sub-Store producer, PR #690). Like Surge, v6
+        // takes no HTTP/TLS obfs. Tower only imports v6 in default `mode`
+        // (`SubscriptionParser.snellModeIsDefault`), so no `mode` is written.
+        if target == .egern, node.kind == .snell {
+            guard (1...6).contains(node.version ?? 4) else { return false }
+            if node.version == 6, let obfs = node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               !obfs.isEmpty, obfs != "none" { return false }
+        }
+        // Egern 2.22.0 (App Store notes, 2026-12-11): "v4/v5 nodes with TLS
+        // obfs are now refused". Same rule as Surge's manual: v4/v5 servers
+        // only speak HTTP obfs, so the node could never connect anyway.
+        if target == .egern, node.kind == .snell, (4...5).contains(node.version ?? 4),
+           node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "tls" { return false }
         // sing-box 1.14 represents non-QUIC Snell v5 with version 4.
         // Other versions require capabilities Tower does not model yet.
         if node.kind == .snell, target == .singBox {
@@ -1448,9 +1466,21 @@ struct ConfigurationGenerator {
             if transport == "h2" { return node.tls }
             return ["ws", "grpc", "httpupgrade"].contains(transport)
         case .egern:
-            // Egern's Trojan has only `websocket`; any other transport was
-            // written as plain Trojan over TCP.
+            // Egern 2.22.0 (App Store 2026-12-11) added HTTPUpgrade for VMess,
+            // VLESS and Trojan and XHTTP for VMess and VLESS. The official
+            // docs do not list their fields yet; Tower follows Egern's own
+            // Sub-Store producer (sub-store-org/Sub-Store PR #690, 2.44.44).
+            // Xray has no REALITY over HTTPUpgrade.
+            if transport == "httpupgrade" { return !node.usesReality }
+            // Vision rides only on RAW, or on any transport under VLESS
+            // Encryption; elsewhere the flow would be written to a transport
+            // that never carries it.
+            let hasFlow = !(node.flow?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            if hasFlow, node.vlessEncryption == nil { return false }
+            // Egern's Trojan has only `websocket` besides HTTPUpgrade; any
+            // other transport was written as plain Trojan over TCP.
             if node.kind == .trojan { return transport == "ws" && !node.usesReality }
+            if transport == "xhttp" { return Self.egernXHTTP(node) != nil }
             // Egern takes Reality on its `tls` (TCP) and `grpc` transports
             // (egernapp.com/docs/configuration/proxies). HTTP/2 is always
             // ordinary TLS and HTTP/1 never TLS, so other pairings would be
@@ -6160,6 +6190,9 @@ extension ConfigurationGenerator {
             endpoint()
             body.append("      user_id: \(yaml(node.exportableUUID ?? ""))")
             if let flow = node.flow, !flow.isEmpty { body.append("      flow: \(yaml(flow))") }
+            if let encryption = node.vlessEncryption?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                body.append("      encryption: \(yaml(encryption))")
+            }
         case .snell:
             type = "snell"
             endpoint()
@@ -6228,8 +6261,33 @@ extension ConfigurationGenerator {
             if let host = node.exportableTransportHost { lines.append("        host: \(yaml(host))") }
             return lines
         }
+        let transport = node.transport?.lowercased() ?? "tcp"
+        // Egern 2.22.0 HTTPUpgrade, per Egern's own Sub-Store producer
+        // (PR #690): Trojan takes a root `http_upgrade` (TLS stays on the
+        // root fields); VMess / VLESS nest `http_upgrade` or, with TLS,
+        // `http_upgrade_tls` under `transport`. `fast_open` is never written:
+        // data sent before the 101 is lost when TLS ends at a reverse proxy.
+        if transport == "httpupgrade" {
+            func upgrade(_ indent: String) -> [String] {
+                var lines = ["\(indent)path: \(yaml(node.exportablePathWithoutEarlyData ?? "/"))"]
+                if let host = node.exportableTransportHost {
+                    lines.append("\(indent)headers:")
+                    lines.append("\(indent)  Host: \(yaml(host))")
+                }
+                return lines
+            }
+            if node.kind == .trojan { return ["      http_upgrade:"] + upgrade("        ") }
+            guard [.vmess, .vless].contains(node.kind) else { return nil }
+            var lines = ["      transport:", "        \(node.tls ? "http_upgrade_tls" : "http_upgrade"):"] + upgrade("          ")
+            if node.tls {
+                if let sni = node.sni, !sni.isEmpty { lines.append("          sni: \(yaml(sni))") }
+                lines.append("          skip_tls_verify: \(node.skipCertificateVerification ? "true" : "false")")
+                if let fingerprint = node.certificateFingerprint { lines.append("          fingerprint_sha256: \(yaml(fingerprint))") }
+            }
+            return lines
+        }
         guard [.vmess, .vless].contains(node.kind) else { return nil }
-        let transport = node.transport ?? "tcp"
+        if transport == "xhttp" { return egernXHTTPTransport(node) }
         if transport == "tcp" && !node.tls && !node.usesReality { return nil }
         var lines = ["      transport:"]
         switch transport {
@@ -6281,6 +6339,67 @@ extension ConfigurationGenerator {
         if node.tls || node.usesReality {
             lines.append("          skip_tls_verify: \(node.skipCertificateVerification ? "true" : "false")")
             if let fingerprint = node.certificateFingerprint { lines.append("          fingerprint_sha256: \(yaml(fingerprint))") }
+        }
+        return lines
+    }
+
+    /// Whether Egern 2.22.0's `transport.xhttp` can carry this node, and the
+    /// `alpn` to write (nil: Egern's default — HTTP/2 under TLS or REALITY,
+    /// HTTP/1.1 in plain text). Follows Egern's own Sub-Store producer
+    /// (PR #690), which mirrors Xray's decideHTTPVersion: a single
+    /// `http/1.1` or `h2`, or `h3` over ordinary TLS, picks the version.
+    /// Egern runs only `packet-up` over HTTP/1.1, so `stream-up` /
+    /// `stream-one` without a chosen version go h2c (an Xray server accepts
+    /// both in plain text) and are skipped when HTTP/1.1 was asked for.
+    static func egernXHTTP(_ node: ProxyNode) -> (alpn: String?, mode: String?)? {
+        guard [.vmess, .vless].contains(node.kind) else { return nil }
+        let mode = node.transportMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let modeValue = (mode?.isEmpty ?? true) ? nil : mode
+        if let modeValue, !["auto", "packet-up", "stream-up", "stream-one"].contains(modeValue) { return nil }
+        if node.usesReality, (node.realityPublicKey ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return nil }
+        let secured = node.tls || node.usesReality
+        let list = ALPNList.values(node.alpn).map { $0.lowercased() }
+        var alpn: String?
+        if list.count == 1 {
+            switch list[0] {
+            case "h3": alpn = node.tls && !node.usesReality ? "h3" : nil
+            case "h2", "http/1.1": alpn = list[0]
+            default: alpn = nil
+            }
+        }
+        let version = node.usesReality ? "h2"
+            : secured ? (["http/1.1", "h3"].contains(alpn ?? "") ? alpn! : "h2")
+            : (alpn == "h2" ? "h2" : "http/1.1")
+        if ["stream-up", "stream-one"].contains(modeValue ?? ""), version == "http/1.1" {
+            if alpn == "http/1.1" { return nil }
+            alpn = "h2"
+        }
+        return (alpn, modeValue)
+    }
+
+    /// Egern 2.22.0 XHTTP. `tls` is always written: Egern's XHTTP defaults
+    /// to TLS, so plain text must say `tls: false`. The certificate
+    /// fingerprint applies to ordinary TLS only.
+    private func egernXHTTPTransport(_ node: ProxyNode) -> [String]? {
+        guard let plan = Self.egernXHTTP(node) else { return nil }
+        let secured = node.tls || node.usesReality
+        var lines = ["      transport:", "        xhttp:"]
+        if let path = node.exportablePath, !path.isEmpty { lines.append("          path: \(yaml(path))") }
+        if let host = node.hostHeader, !host.isEmpty { lines.append("          host: \(yaml(host))") }
+        if let mode = plan.mode { lines.append("          mode: \(yaml(mode))") }
+        lines.append("          tls: \(secured ? "true" : "false")")
+        if secured, let sni = node.sni, !sni.isEmpty { lines.append("          sni: \(yaml(sni))") }
+        if node.usesReality {
+            lines.append("          reality:")
+            lines.append("            public_key: \(yaml(node.realityPublicKey ?? ""))")
+            if let shortID = node.realityShortID, !shortID.isEmpty { lines.append("            short_id: \(yaml(shortID))") }
+        }
+        if let alpn = plan.alpn { lines.append("          alpn: \(yaml(alpn))") }
+        if secured {
+            lines.append("          skip_tls_verify: \(node.skipCertificateVerification ? "true" : "false")")
+            if !node.usesReality, let fingerprint = node.certificateFingerprint {
+                lines.append("          fingerprint_sha256: \(yaml(fingerprint))")
+            }
         }
         return lines
     }

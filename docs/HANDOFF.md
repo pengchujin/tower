@@ -39,6 +39,16 @@
 - Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.33-80](https://github.com/pengchujin/tower/releases/tag/v1.0.33-80)（tag 指向 `7b24f37`）已公开并设为 Latest，回下载 SHA-256 一致：`ead0aacf956c8389a8b81160c691c0dbaea4d2d3eeab9953b46f3f6881213715`。
 - README 下载入口改为 v1.0.33-80；Homebrew cask 更新为 1.0.33,80（tap `08eb70b`），`brew style` / `brew audit` 通过，`brew reinstall --cask` 后 1.0.33（80）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
+## 未发布：Egern 2.22 放开 XHTTP、HTTPUpgrade、VLESS Encryption、Snell v6（2026-12-13）
+
+- 依据：Egern 2.22.0 App Store 更新说明（2026-12-11）。[官方代理文档](https://egernapp.com/docs/configuration/proxies) 2026-12-13 还没写这些字段，字段名按 Egern 作者提给 Sub-Store 的 [PR #690](https://github.com/sub-store-org/Sub-Store/pull/690)（2.44.44 合入，2.44.51 起默认输出）。
+- **HTTPUpgrade**：VMess / VLESS 写 `transport.http_upgrade`，TLS 时写 `http_upgrade_tls`（带 `sni`、`skip_tls_verify`、证书指纹）；Trojan 写顶层 `http_upgrade`（TLS 仍在顶层字段）。只写 `path`（去掉 `ed`）和 `headers.Host`，不写 `fast_open`。REALITY over HTTPUpgrade 跳过（Xray 不支持）。
+- **XHTTP**（VMess / VLESS）：`transport.xhttp` 写 `path`、`host`、`mode`、始终写 `tls`（Egern 缺省走 TLS，明文要写 `false`）、`sni`、`reality`、`alpn`、`skip_tls_verify`，证书指纹只在普通 TLS 下写。`alpn` 按 Xray decideHTTPVersion：只有单独一个 `http/1.1` / `h2`，或普通 TLS 下的 `h3` 才写。Egern 走 HTTP/1.1 时只有 `packet-up`，所以明文 `stream-up` / `stream-one` 没指定版本时写 `alpn: h2`（h2c），指定了 `http/1.1` 的跳过；未知 mode、REALITY 缺公钥的跳过（`ConfigurationGenerator.egernXHTTP`）。`extra` / 上下行分离塔台本来就在导入时拒绝。
+- **VLESS Encryption**：写 `encryption:` 原值，形状按 `surgeAcceptsVLESSEncryption` 校验。Vision 只写在 RAW 上，或开了 Encryption 时的任意传输上；其他组合（例如 Vision over ws / gRPC 不带 Encryption）改为跳过计数。
+- **Snell**：v6 放开（带混淆跳过；塔台只导入默认 `mode`，所以不写 `mode`）；v4 / v5 带 TLS 混淆跳过（2.22 更新说明写明会拒绝）。
+- 没做：Hy2 `bandwidth_up` / `bandwidth_down`——塔台不解析 Hy2 的带宽（只有 Hysteria 1 有），没有可写的值。
+- 测试：新增 `Egern222ExportTests`（6 项）和 `QuanXNewsRegressionTests.testEgernSkipsSnellV4V5WithTLSObfs`；`ProtocolAuditTests`、`TransportGenerationTests` 里原先断言「Egern 跳过 XHTTP / Encryption」的改为断言写法。完整 TowerTests：XCTest 1582 项（10 跳过）通过。服务端自测（本机 Xray 26.3.27、mihomo 1.19.35 服务端，mihomo 1.19.35 / Xray 客户端）10 个节点都连通。真机（2026-12-13，Egern 2.22.0）：VMess / VLESS / Trojan HTTPUpgrade（明文、TLS）、VLESS XHTTP TLS `packet-up`、VMess XHTTP 明文、VLESS XHTTP REALITY、Encryption + Vision over XHTTP、Encryption RAW、VLESS XHTTP 明文 `stream-up`（写成 `alpn: h2`）、Snell v6 共 10 个节点测速通过，服务端日志有手机的连接；Snell v4 TLS 混淆、不带 Encryption 的 VLESS WS + Vision 按预期跳过。未验：UDP、XHTTP `h3`、证书指纹（测试节点都是跳过证书校验）。
+
 ## 未发布：mieru、Loon Tailscale、Loon `sni`（2026-12-11）
 
 - **mieru**：新增 `ProxyKind.mieru` 和 `MieruOptions`（传输、端口区间、多路复用、握手模式、traffic pattern）。从 mihomo / Stash YAML 和 `mierus://` 简单链接导入，分享时生成 `mierus://`；写给 Clash 系、Stash、Loon 和 QuanX（后两者只 TCP；QuanX 依据官方 sample.conf，带 `traffic-pattern` 的跳过），其他客户端跳过。手动添加表单只有用户名、密码和 TCP / UDP；编辑导入的节点时端口区间（端口仍是区间起点时）、多路复用、握手模式、traffic pattern 原样保留。写法和依据见 [CLIENT-COMPATIBILITY](CLIENT-COMPATIBILITY.md#mieru未发布)。测试：`MieruTests`。服务端自测（本机 mihomo 1.19.31 mieru 监听）：TCP 单端口、UDP 端口区间都连通。

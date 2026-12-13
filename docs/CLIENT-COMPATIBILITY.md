@@ -129,6 +129,7 @@ Karing 验收结论（2026-09-18）：官方示例虽有 ShadowTLS 字段，但�
 - **INI 系节点名里的 `//`**：Surge 把行首的 `//` 和前面带空格的 ` //` 当作注释（[profile/format](https://manual.nssurge.com/profile/format.md)），`confName` 把 `//` 换成全角 `／／`，和 `#`、`;` 的处理一致。
 - **VLESS XHTTP 的额外设置**：分享链接里非空的 `extra`、Clash YAML `xhttp-opts` 里 path / host / mode / Host 头以外的字段（`download-settings`、`xmux`、填充等）表达不了，拒绝导入并计数。
 - **Egern SSR**（2.21.0）：按 Sub-Store Egern producer 写 `type: shadowsocksr`、`method` / `protocol` / `protocol_param` / `obfs` / `obfs_param`。只放行流加密和它列出的协议 / 混淆插件，其余跳过。Egern 官方文档还没写 SSR。
+- **Egern 2.22.0 新传输**（App Store 2026-12-11）：VMess / VLESS / Trojan 的 HTTPUpgrade（`http_upgrade` / `http_upgrade_tls`）、VMess / VLESS 的 XHTTP（`transport.xhttp`）、VLESS `encryption`、Snell v6。Egern 官方文档还没写这些字段，按 Egern 作者给 Sub-Store 的 [PR #690](https://github.com/sub-store-org/Sub-Store/pull/690) 写（第三方实现），2026-12-13 Egern 2.22.0 真机验收通过（UDP、XHTTP `h3`、证书指纹未验）。REALITY over HTTPUpgrade、HTTP/1.1 上的 `stream-up` / `stream-one`、未知 XHTTP mode、Snell v6 带混淆、Snell v4/v5 TLS 混淆、不带 Encryption 的非 RAW Vision 跳过。写法见 HANDOFF「Egern 2.22 放开」。
 
 ### mieru（未发布）
 

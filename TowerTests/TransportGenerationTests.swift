@@ -283,10 +283,11 @@ final class TransportGenerationTests: XCTestCase {
     }
 
     func testXHTTPIsOnlyWrittenWhereTheClientCanExpressIt() {
-        for target in [ClientTarget.clashApple, .clashMi, .karing, .shadowrocket, .loon] {
+        // Egern from 2.22.0 (`transport.xhttp`, see Egern222ExportTests).
+        for target in [ClientTarget.clashApple, .clashMi, .karing, .shadowrocket, .loon, .egern] {
             XCTAssertEqual(generate(target, transport: "xhttp", path: "/split").supportedNodeCount, 1)
         }
-        for target in [ClientTarget.clash, .quanx, .hiddify, .egern, .singBox] {
+        for target in [ClientTarget.clash, .quanx, .hiddify, .singBox] {
             let result = generate(target, transport: "xhttp", path: "/split")
             XCTAssertEqual(result.supportedNodeCount, 0, "\(target.name) 不应吞掉 XHTTP 参数")
             XCTAssertEqual(result.skippedNodeCount, 1)
