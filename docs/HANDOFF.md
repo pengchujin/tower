@@ -5,7 +5,9 @@
 - 只递增构建号，版本仍是 1.0.34（App Store 上架的是 1.0.33）。内容：84 之后的全部「未发布」各节——QuanX 证书校验、第一轮审计修复（`cb7619b`）、Loon 3.5.4 的 gRPC / Snell / Gecko / XHTTP / Encryption / mieru / Tailscale / `sni`、明文 Trojan 拒绝、首页地图提示移除、Egern 2.22（`9b19cd8`）、第二轮审计修复（`89adc54`）。更新日志 `docs/releases/1.0.34.md`。
 - ACL4SSR 更新到上游 `ecd741b`（规则内容与 `079be51` 相同，只有固定的提交号变化）：产物独立发布于 `e243606`，清单绑定该提交（本机 mihomo 1.19.31 / sing-box 1.14.2），`--verify-published` 回读 207 个文件通过。
 - 完整 TowerTests：XCTest 1610 项（9 跳过）、Swift Testing 106 项通过；发布脚本测试、本地化检查通过。发布提交 `d9b7f13`。
-- 本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（85），Mac 为 arm64 / x86_64；云签名导出、上传后处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-85/`。没有提交 App Store 审核，没有做 Mac 直接分发（GitHub Release / Homebrew 仍是 84）。
+- 本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（85），Mac 为 arm64 / x86_64；云签名导出、上传后处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-85/`。没有提交 App Store 审核。
+- Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-85](https://github.com/pengchujin/tower/releases/tag/v1.0.34-85)（tag 指向 `d9b7f13`）已公开并设为 Latest，回下载 SHA-256 一致：`f6cba1d5bb82836fae2529a8cd96838bd0940e2c482eba4703f36d6130366e78`。
+- README 下载入口改为 v1.0.34-85；Homebrew cask 更新为 1.0.34,85（tap `8259971`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后 1.0.34（85）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
 ## 1.0.34（84）TestFlight 与 Mac 分发（2026-12-04）
 
