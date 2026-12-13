@@ -602,6 +602,43 @@ final class TUICHysteriaTests: XCTestCase {
         }
     }
 
+    /// Feedback on 1.0.34 (84): Hysteria 2 nodes with `alpn=h3,h2,http/1.1`
+    /// exported to Surge as a quoted multi-value `alpn` and had to be fixed by
+    /// hand. Over QUIC only `h3` can be negotiated, and it is Surge's default.
+    func testSurgeQUICNodesDropTCPOnlyALPN() throws {
+        let cases: [(String, String?)] = [
+            ("h3,h2,http/1.1", nil),
+            ("h3", nil),
+            ("h2,http/1.1", nil),
+            ("h3-29,h2,http/1.1", "alpn=h3-29"),
+            ("h3,h3-29", "alpn=\"h3,h3-29\""),
+        ]
+        let links = [
+            "hysteria2://pw@hy2.example.com:443?sni=hy2.example.com&alpn=",
+            "tuic://3d3ab7b1-4a63-4f2e-9c1d-6b0e5a2f8c47:pw@tuic.example.com:443?sni=tuic.example.com&congestion_control=bbr&alpn=",
+        ]
+        for prefix in links {
+            for (alpn, expected) in cases {
+                let node = try XCTUnwrap(parser.parseURI(prefix + alpn + "#N"))
+                XCTAssertEqual(node.alpn, alpn, "import keeps the source list")
+                for target in [ClientTarget.surge, .surgeMac] {
+                    let line = try proxyLine(for: node, target: target)
+                    XCTAssertFalse(line.contains("h2"), "\(target) \(alpn): \(line)")
+                    XCTAssertFalse(line.contains("http/1.1"), "\(target) \(alpn): \(line)")
+                    if let expected {
+                        XCTAssertTrue(line.contains(expected), "\(target) \(alpn): \(line)")
+                    } else {
+                        XCTAssertFalse(line.contains("alpn"), "\(target) \(alpn): \(line)")
+                    }
+                }
+            }
+        }
+        // TCP protocols keep the full list.
+        var trojan = ProxyNode(kind: .trojan, name: "T", server: "t.example.com", port: 443, password: "pw", rawURI: "")
+        trojan.alpn = "h3,h2,http/1.1"
+        XCTAssertTrue(try proxyLine(for: trojan, target: .surge).contains("alpn=\"h3,h2,http/1.1\""))
+    }
+
     // MARK: - Helpers
 
     private func tuicNode() -> ProxyNode {

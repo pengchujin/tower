@@ -3696,7 +3696,27 @@ struct ConfigurationGenerator {
         if includeTLSFlag, node.tls { values.append("tls=true") }
         appendValue(node.sni, key: "sni", to: &values)
         if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
-        appendQuotedALPN(node, to: &values)
+        guard Self.surgeQUICKinds.contains(node.kind) else {
+            appendQuotedALPN(node, to: &values)
+            return
+        }
+        // Hysteria 2 and TUIC run over QUIC, where only HTTP/3-family names
+        // can be negotiated. Subscriptions commonly carry the TCP browser
+        // list `h3,h2,http/1.1`; written verbatim, Surge got a quoted
+        // multi-value `alpn` and the node stopped working until users edited
+        // it by hand (feedback on 1.0.34 (84)). Drop the TCP-only entries and
+        // leave out a lone `h3`, which is Surge's default for both
+        // (policies/tls.html: "When unset, TUIC and Hysteria 2 use h3").
+        let protocols = Self.quicALPN(node.alpn)
+        guard protocols != ["h3"] else { return }
+        appendQuotedALPN(protocols, to: &values)
+    }
+
+    private static let surgeQUICKinds: Set<ProxyKind> = [.hysteria2, .tuic]
+
+    /// The ALPN entries that can be negotiated over QUIC.
+    static func quicALPN(_ alpn: String?) -> [String] {
+        ALPNList.values(alpn).filter { !["h2", "http/1.1", "http/1.0"].contains($0.lowercased()) }
     }
 
     private func surgeSelect(
@@ -4890,7 +4910,10 @@ struct ConfigurationGenerator {
     /// `alpn="h2,http/1.1"`. `confValue` turned the comma into `%2C`,
     /// which both read as part of a single protocol name.
     private func appendQuotedALPN(_ node: ProxyNode, to values: inout [String]) {
-        let protocols = ALPNList.values(node.alpn)
+        appendQuotedALPN(ALPNList.values(node.alpn), to: &values)
+    }
+
+    private func appendQuotedALPN(_ protocols: [String], to values: inout [String]) {
         guard !protocols.isEmpty else { return }
         values.append("alpn=" + (protocols.count == 1 ? confValue(protocols[0]) : loonQuoted(protocols.joined(separator: ","))))
     }
