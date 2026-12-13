@@ -113685,6 +113685,288 @@
           }
         }
       }
+    },
+    "支持 Surge（iOS 5.21 / Mac 6.8 起）、Stash 3.4 起、Loon 3.5.4 起、Clash / mihomo（内核 1.19.25 起）和 sing-box MT。Stash 默认跳过 Tailscale 地址段，请用 MagicDNS 设备名访问。Shadowrocket、Quantumult X、Egern、Hiddify、Karing 和 Pharos Pro 暂不支持，导出时会跳过并提示。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعمل مع Surge (iOS 5.21 / Mac 6.8 أو أحدث) وStash 3.4 أو أحدث وLoon 3.5.4 أو أحدث وClash / mihomo (النواة 1.19.25 أو أحدث) وsing-box MT. يتخطى Stash نطاق Tailscale افتراضيًا، لذا اتصل بالأجهزة بأسماء MagicDNS. لا يدعمه بعد Shadowrocket وQuantumult X وEgern وHiddify وKaring وPharos Pro؛ ويتم تخطيه عند التصدير مع ملاحظة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funktioniert mit Surge (ab iOS 5.21 / Mac 6.8), Stash ab 3.4, Loon ab 3.5.4, Clash / mihomo (ab Kern 1.19.25) und sing-box MT. Stash überspringt standardmäßig den Tailscale-Bereich, also Geräte über ihren MagicDNS-Namen erreichen. Shadowrocket, Quantumult X, Egern, Hiddify, Karing und Pharos Pro werden noch nicht unterstützt; Exporte überspringen es mit einem Hinweis."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works with Surge (iOS 5.21 / Mac 6.8 or later), Stash 3.4 or later, Loon 3.5.4 or later, Clash / mihomo (core 1.19.25 or later) and sing-box MT. Stash skips the Tailscale range by default, so reach devices by their MagicDNS name. Shadowrocket, Quantumult X, Egern, Hiddify, Karing and Pharos Pro aren’t supported yet; exports skip it with a note."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible con Surge (iOS 5.21 / Mac 6.8 o posterior), Stash 3.4 o posterior, Loon 3.5.4 o posterior, Clash / mihomo (núcleo 1.19.25 o posterior) y sing-box MT. Stash omite por defecto el rango de Tailscale, así que accede a los dispositivos por su nombre MagicDNS. Shadowrocket, Quantumult X, Egern, Hiddify, Karing y Pharos Pro aún no son compatibles; las exportaciones lo omiten con un aviso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible avec Surge (iOS 5.21 / Mac 6.8 ou ultérieur), Stash 3.4 ou ultérieur, Loon 3.5.4 ou ultérieur, Clash / mihomo (noyau 1.19.25 ou ultérieur) et sing-box MT. Stash ignore par défaut la plage Tailscale : joignez les appareils par leur nom MagicDNS. Shadowrocket, Quantumult X, Egern, Hiddify, Karing et Pharos Pro ne sont pas encore pris en charge ; les exports l’ignorent avec une note."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Didukung di Surge (iOS 5.21 / Mac 6.8 atau lebih baru), Stash 3.4 atau lebih baru, Loon 3.5.4 atau lebih baru, Clash / mihomo (inti 1.19.25 atau lebih baru), dan sing-box MT. Secara bawaan Stash melewati rentang Tailscale, jadi akses perangkat lewat nama MagicDNS. Shadowrocket, Quantumult X, Egern, Hiddify, Karing, dan Pharos Pro belum didukung; ekspor akan melewatinya dengan catatan."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Surge（iOS 5.21 / Mac 6.8 以降）、Stash 3.4 以降、Loon 3.5.4 以降、Clash / mihomo（コア 1.19.25 以降）、sing-box MT に対応。Stash は既定で Tailscale のアドレス範囲をスキップするため、MagicDNS のデバイス名でアクセスしてください。Shadowrocket、Quantumult X、Egern、Hiddify、Karing、Pharos Pro には未対応で、エクスポート時はスキップして通知します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Surge(iOS 5.21 / Mac 6.8 이상), Stash 3.4 이상, Loon 3.5.4 이상, Clash / mihomo(코어 1.19.25 이상), sing-box MT를 지원합니다. Stash는 기본적으로 Tailscale 주소 대역을 건너뛰므로 MagicDNS 기기 이름으로 접속하세요. Shadowrocket, Quantumult X, Egern, Hiddify, Karing, Pharos Pro는 아직 지원하지 않으며 내보낼 때 건너뛰고 안내합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona com Surge (iOS 5.21 / Mac 6.8 ou posterior), Stash 3.4 ou posterior, Loon 3.5.4 ou posterior, Clash / mihomo (núcleo 1.19.25 ou posterior) e sing-box MT. Por padrão o Stash ignora a faixa do Tailscale, então acesse os dispositivos pelo nome MagicDNS. Shadowrocket, Quantumult X, Egern, Hiddify, Karing e Pharos Pro ainda não são compatíveis; as exportações o ignoram com um aviso."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Работает в Surge (iOS 5.21 / Mac 6.8 и новее), Stash 3.4 и новее, Loon 3.5.4 и новее, Clash / mihomo (ядро 1.19.25 и новее) и sing-box MT. Stash по умолчанию пропускает диапазон Tailscale, поэтому обращайтесь к устройствам по имени MagicDNS. Shadowrocket, Quantumult X, Egern, Hiddify, Karing и Pharos Pro пока не поддерживаются; при экспорте она пропускается с пояснением."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ได้กับ Surge (iOS 5.21 / Mac 6.8 ขึ้นไป), Stash 3.4 ขึ้นไป, Loon 3.5.4 ขึ้นไป, Clash / mihomo (คอร์ 1.19.25 ขึ้นไป) และ sing-box MT โดย Stash ข้ามช่วงที่อยู่ Tailscale ตามค่าเริ่มต้น จึงควรเข้าถึงอุปกรณ์ด้วยชื่อ MagicDNS ส่วน Shadowrocket, Quantumult X, Egern, Hiddify, Karing และ Pharos Pro ยังไม่รองรับ การส่งออกจะข้ามและแจ้งให้ทราบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Surge (iOS 5.21 / Mac 6.8 ve üstü), Stash 3.4 ve üstü, Loon 3.5.4 ve üstü, Clash / mihomo (çekirdek 1.19.25 ve üstü) ve sing-box MT ile çalışır. Stash varsayılan olarak Tailscale aralığını atlar; cihazlara MagicDNS adlarıyla erişin. Shadowrocket, Quantumult X, Egern, Hiddify, Karing ve Pharos Pro henüz desteklenmiyor; dışa aktarmada bir notla atlanır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỗ trợ Surge (iOS 5.21 / Mac 6.8 trở lên), Stash 3.4 trở lên, Loon 3.5.4 trở lên, Clash / mihomo (lõi 1.19.25 trở lên) và sing-box MT. Theo mặc định Stash bỏ qua dải Tailscale, nên hãy truy cập thiết bị bằng tên MagicDNS. Shadowrocket, Quantumult X, Egern, Hiddify, Karing và Pharos Pro chưa được hỗ trợ; khi xuất sẽ bỏ qua và có ghi chú."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Surge（iOS 5.21 / Mac 6.8 起）、Stash 3.4 起、Loon 3.5.4 起、Clash / mihomo（内核 1.19.25 起）和 sing-box MT。Stash 默认跳过 Tailscale 地址段，请用 MagicDNS 设备名访问。Shadowrocket、Quantumult X、Egern、Hiddify、Karing 和 Pharos Pro 暂不支持，导出时会跳过并提示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援 Surge（iOS 5.21 / Mac 6.8 起）、Stash 3.4 起、Loon 3.5.4 起、Clash / mihomo（核心 1.19.25 起）和 sing-box MT。Stash 預設略過 Tailscale 位址段，請用 MagicDNS 裝置名稱存取。Shadowrocket、Quantumult X、Egern、Hiddify、Karing 和 Pharos Pro 暫不支援，匯出時會略過並提示。"
+          }
+        }
+      }
+    },
+    "Stash、Clash / mihomo 和 sing-box MT 需要它；Loon 有它时直接注册，留空可在浏览器里登录；Surge 在自己的策略编辑页里登录，不写入 Auth Key。生成时请打开 Reusable；设备加入后，在 Tailscale 后台的 Machines 页面为它关闭 Key Expiry。只存在这台设备的钥匙串，不同步到 iCloud。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحتاجه Stash وClash / mihomo وsing-box MT؛ أما Loon فيسجّل مباشرة عند وجوده أو يتيح تسجيل الدخول عبر المتصفح إذا تُرك فارغًا؛ بينما يسجّل Surge الدخول من محرر السياسة الخاص به ولا يُكتب له Auth Key. فعّل Reusable عند إنشائه، وبعد انضمام الجهاز عطّل Key Expiry له في صفحة Machines بوحدة تحكم Tailscale. يُحفظ في سلسلة مفاتيح هذا الجهاز فقط ولا تتم مزامنته مع iCloud."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo und sing-box MT benötigen ihn; Loon registriert sich damit direkt oder lässt dich im Browser anmelden, wenn das Feld leer bleibt; Surge meldet sich im eigenen Richtlinien-Editor an und erhält keinen Auth Key. Aktiviere beim Erstellen „Reusable“ und deaktiviere nach dem Beitritt eines Geräts dessen Key Expiry auf der Machines-Seite der Tailscale-Verwaltung. Nur im Schlüsselbund dieses Geräts gespeichert, nie mit iCloud synchronisiert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo and sing-box MT need it; Loon registers directly when provided or lets you sign in via browser if left blank; Surge signs in from its own policy editor and never gets the auth key. Turn on Reusable when you create it, and after a device joins, disable Key Expiry for it on the Machines page of the Tailscale admin console. Stored only in this device’s keychain, never synced to iCloud."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo y sing-box MT la necesitan; Loon se registra directamente si se indica o permite iniciar sesión en el navegador si queda vacía; Surge inicia sesión desde su propio editor de políticas y nunca recibe la Auth Key. Activa Reusable al crearla y, cuando un dispositivo se una, desactiva su Key Expiry en la página Machines de la consola de Tailscale. Solo se guarda en el llavero de este dispositivo y no se sincroniza con iCloud."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo et sing-box MT en ont besoin ; Loon s’enregistre directement lorsqu’elle est renseignée, ou permet de se connecter dans le navigateur si elle reste vide ; Surge se connecte depuis son propre éditeur de stratégie et ne reçoit jamais l’Auth Key. Activez Reusable lors de sa création et, une fois un appareil ajouté, désactivez sa Key Expiry sur la page Machines de la console Tailscale. Stockée uniquement dans le trousseau de cet appareil, jamais synchronisée avec iCloud."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo, dan sing-box MT memerlukannya; Loon langsung mendaftar jika diisi atau mengizinkan masuk lewat browser jika dikosongkan; Surge masuk dari editor kebijakannya sendiri dan tidak pernah menerima Auth Key. Aktifkan Reusable saat membuatnya, lalu setelah perangkat bergabung, nonaktifkan Key Expiry-nya di halaman Machines konsol admin Tailscale. Hanya disimpan di rantai kunci perangkat ini dan tidak disinkronkan ke iCloud."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash、Clash / mihomo、sing-box MT で必要です。Loon は入力があれば直接登録し、空欄のままならブラウザでログインできます。Surge は自身のポリシー編集画面でログインするため、Auth Key は書き込みません。作成時は Reusable をオンにし、デバイスが参加したら Tailscale 管理コンソールの Machines ページでそのデバイスの Key Expiry を無効にしてください。このデバイスのキーチェーンにのみ保存され、iCloud には同期されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo, sing-box MT에 필요합니다. Loon은 입력하면 바로 등록되고 비워 두면 브라우저에서 로그인할 수 있습니다. Surge는 자체 정책 편집 화면에서 로그인하므로 Auth Key를 기록하지 않습니다. 생성할 때 Reusable을 켜고, 기기가 참여하면 Tailscale 관리 콘솔의 Machines 페이지에서 해당 기기의 Key Expiry를 끄세요. 이 기기의 키체인에만 저장되며 iCloud에 동기화되지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo e sing-box MT precisam dela; o Loon se registra diretamente quando preenchida ou permite fazer login no navegador se ficar em branco; o Surge faz login no próprio editor de políticas e nunca recebe a Auth Key. Ative Reusable ao criá-la e, quando um dispositivo entrar, desative o Key Expiry dele na página Machines do console do Tailscale. Fica só nas chaves deste dispositivo e nunca é sincronizada com o iCloud."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен для Stash, Clash / mihomo и sing-box MT; Loon регистрируется напрямую, если ключ указан, или позволяет войти в браузере, если поле пустое; Surge входит через собственный редактор политики и не получает Auth Key. При создании включите Reusable, а после подключения устройства отключите для него Key Expiry на странице Machines в консоли Tailscale. Хранится только в связке ключей этого устройства и не синхронизируется с iCloud."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo และ sing-box MT ต้องใช้ ส่วน Loon จะลงทะเบียนโดยตรงเมื่อกรอกไว้ หรือให้เข้าสู่ระบบผ่านเบราว์เซอร์ได้หากเว้นว่าง และ Surge จะเข้าสู่ระบบจากหน้าแก้ไขนโยบายของตัวเองและไม่ได้รับ Auth Key เมื่อสร้างให้เปิด Reusable และเมื่ออุปกรณ์เข้าร่วมแล้ว ให้ปิด Key Expiry ของอุปกรณ์นั้นในหน้า Machines ของคอนโซล Tailscale เก็บไว้ในพวงกุญแจของอุปกรณ์นี้เท่านั้น ไม่ซิงค์ไปยัง iCloud"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo ve sing-box MT için gereklidir; Loon girildiğinde doğrudan kaydolur, boş bırakılırsa tarayıcıdan oturum açmaya izin verir; Surge kendi ilke düzenleyicisinden oturum açar ve Auth Key almaz. Oluştururken Reusable seçeneğini açın; bir cihaz katıldıktan sonra Tailscale yönetim konsolunun Machines sayfasında o cihazın Key Expiry ayarını kapatın. Yalnızca bu cihazın Anahtar Zinciri’nde saklanır, iCloud ile eşzamanlanmaz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash, Clash / mihomo và sing-box MT cần nó; Loon đăng ký trực tiếp khi có khóa hoặc cho phép đăng nhập qua trình duyệt nếu để trống; Surge đăng nhập trong trình sửa chính sách của riêng nó và không nhận Auth Key. Hãy bật Reusable khi tạo, và sau khi thiết bị tham gia, tắt Key Expiry của thiết bị đó trong trang Machines của bảng quản trị Tailscale. Chỉ lưu trong chuỗi khóa của thiết bị này, không đồng bộ lên iCloud."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash、Clash / mihomo 和 sing-box MT 需要它；Loon 有它时直接注册，留空可在浏览器里登录；Surge 在自己的策略编辑页里登录，不写入 Auth Key。生成时请打开 Reusable；设备加入后，在 Tailscale 后台的 Machines 页面为它关闭 Key Expiry。只存在这台设备的钥匙串，不同步到 iCloud。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stash、Clash / mihomo 和 sing-box MT 需要它；Loon 有它時直接註冊，留空可在瀏覽器裡登入；Surge 在自己的策略編輯頁裡登入，不寫入 Auth Key。產生時請開啟 Reusable；裝置加入後，在 Tailscale 後台的 Machines 頁面為它關閉 Key Expiry。只存在這台裝置的鑰匙圈，不同步到 iCloud。"
+          }
+        }
+      }
+    },
+    "只在服务器的 rules.toml 设置了 client_random_auth_key 时填写。目前仅 Surge 6（iOS 6.0 / Mac 6.12 起）支持，其他客户端会跳过此节点。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "املأ هذا الحقل فقط إذا كان ملف rules.toml على الخادم يحدد client_random_auth_key. حاليًا لا يدعمه إلا Surge 6 (iOS 6.0 / Mac 6.12 أو أحدث)، وتتخطى العملاء الأخرى هذه العقدة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ausfüllen, wenn die rules.toml des Servers client_random_auth_key festlegt. Derzeit unterstützt das nur Surge 6 (ab iOS 6.0 / Mac 6.12); andere Clients überspringen diesen Knoten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill this in only if the server's rules.toml sets client_random_auth_key. Only Surge 6 (iOS 6.0 / Mac 6.12 or later) supports it for now; other clients skip this node."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rellénalo solo si el rules.toml del servidor define client_random_auth_key. Por ahora solo lo admite Surge 6 (iOS 6.0 / Mac 6.12 o posterior); otros clientes omiten este nodo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À renseigner uniquement si le rules.toml du serveur définit client_random_auth_key. Pour l’instant, seul Surge 6 (iOS 6.0 / Mac 6.12 ou ultérieur) le prend en charge ; les autres clients ignorent ce nœud."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isi hanya jika rules.toml server mengatur client_random_auth_key. Saat ini hanya Surge 6 (iOS 6.0 / Mac 6.12 atau lebih baru) yang mendukungnya; klien lain melewati node ini."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーの rules.toml に client_random_auth_key が設定されている場合のみ入力してください。現在対応しているのは Surge 6（iOS 6.0 / Mac 6.12 以降）のみで、他のクライアントではこのノードはスキップされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "서버의 rules.toml에 client_random_auth_key가 설정된 경우에만 입력하세요. 현재는 Surge 6(iOS 6.0 / Mac 6.12 이상)만 지원하며, 다른 클라이언트에서는 이 노드를 건너뜁니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preencha apenas se o rules.toml do servidor definir client_random_auth_key. Por enquanto só o Surge 6 (iOS 6.0 / Mac 6.12 ou posterior) oferece suporte; outros clientes ignoram este nó."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заполняйте, только если в rules.toml сервера задан client_random_auth_key. Пока это поддерживает только Surge 6 (iOS 6.0 / Mac 6.12 и новее); другие клиенты пропускают этот узел."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรอกเฉพาะเมื่อ rules.toml ของเซิร์ฟเวอร์ตั้งค่า client_random_auth_key ไว้ ขณะนี้รองรับเฉพาะ Surge 6 (iOS 6.0 / Mac 6.12 ขึ้นไป) ไคลเอนต์อื่นจะข้ามโหนดนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca sunucunun rules.toml dosyasında client_random_auth_key ayarlıysa doldurun. Şimdilik yalnızca Surge 6 (iOS 6.0 / Mac 6.12 ve üstü) destekliyor; diğer istemciler bu düğümü atlar."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ điền khi rules.toml của máy chủ có đặt client_random_auth_key. Hiện chỉ Surge 6 (iOS 6.0 / Mac 6.12 trở lên) hỗ trợ; các ứng dụng khách khác sẽ bỏ qua nút này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在服务器的 rules.toml 设置了 client_random_auth_key 时填写。目前仅 Surge 6（iOS 6.0 / Mac 6.12 起）支持，其他客户端会跳过此节点。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在伺服器的 rules.toml 設定了 client_random_auth_key 時填寫。目前僅 Surge 6（iOS 6.0 / Mac 6.12 起）支援，其他用戶端會略過此節點。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

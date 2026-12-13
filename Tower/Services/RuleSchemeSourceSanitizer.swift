@@ -19,16 +19,34 @@ struct RuleSchemeSourceSanitizer {
         return sanitized
     }
 
-    /// INI sections that carry node credentials or subscription addresses:
-    /// Surge / Loon `[Proxy]`, Surge `[WireGuard <name>]` (private and
-    /// pre-shared keys), Quantumult X `[server_local]` / `[server_remote]` and
-    /// Loon `[Remote Proxy]`.
-    private static func isCredentialSection(_ header: String) -> Bool {
-        let name = header.dropFirst().dropLast()
-            .trimmingCharacters(in: .whitespaces)
-            .lowercased()
-        return ["proxy", "server_local", "server_remote", "remote proxy"].contains(name)
-            || name == "wireguard" || name.hasPrefix("wireguard ")
+    /// INI sections that carry node credentials, subscription addresses,
+    /// Tailscale auth keys or MITM CA private keys.
+    private static func isCredentialSection(_ headerName: String) -> Bool {
+        let name = headerName.trimmingCharacters(in: .whitespaces).lowercased()
+        if ["proxy", "server_local", "server_remote", "remote proxy", "mitm"].contains(name) {
+            return true
+        }
+        return matchesNamedSection(name, prefix: "wireguard")
+            || matchesNamedSection(name, prefix: "tailscale")
+    }
+
+    private static func matchesNamedSection(_ name: String, prefix: String) -> Bool {
+        guard name == prefix || name.hasPrefix(prefix) else { return false }
+        if name == prefix { return true }
+        return name.dropFirst(prefix.count).first?.isWhitespace == true
+    }
+
+    /// Parses an INI section header like `[Proxy]` or `[Proxy] # comment`,
+    /// returning the inner section name. Proxy lines like `[HK] Node = ss, ...`
+    /// contain `=` and are never section headers.
+    private static func iniSectionName(_ trimmedLine: String) -> String? {
+        guard trimmedLine.hasPrefix("["), !trimmedLine.contains("=") else { return nil }
+        guard let close = trimmedLine.firstIndex(of: "]") else { return nil }
+        let trailing = trimmedLine[trimmedLine.index(after: close)...].trimmingCharacters(in: .whitespaces)
+        guard trailing.isEmpty || trailing.hasPrefix("#") || trailing.hasPrefix(";") || trailing.hasPrefix("//") else {
+            return nil
+        }
+        return String(trimmedLine[trimmedLine.index(after: trimmedLine.startIndex)..<close])
     }
 
     private static func removingNodeSections(from text: String) -> String {
@@ -38,17 +56,27 @@ struct RuleSchemeSourceSanitizer {
         let lines = source.components(separatedBy: .newlines)
         var output: [String] = []
         var skipsINIProxySection = false
+        var inGeneralSection = false
         var skipsYAMLNodeSection = false
 
         for rawLine in lines {
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             let indent = rawLine.prefix { $0 == " " || $0 == "\t" }.count
 
-            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
-                skipsINIProxySection = isCredentialSection(trimmed)
+            // Surge `#!MANAGED-CONFIG https://airport/sub?token=...` carries
+            // the subscription URL and token on the first line of the profile.
+            if trimmed.lowercased().hasPrefix("#!managed-config") { continue }
+
+            if let sectionName = iniSectionName(trimmed) {
+                skipsINIProxySection = isCredentialSection(sectionName)
+                inGeneralSection = sectionName.trimmingCharacters(in: .whitespaces).lowercased() == "general"
                 if skipsINIProxySection { continue }
             }
             if skipsINIProxySection { continue }
+
+            // Surge `[General]` `http-api = secret@127.0.0.1:6171` holds the
+            // HTTP API key.
+            if inGeneralSection, isGeneralSecretEntry(trimmed) { continue }
 
             if indent == 0, isYAMLNodeSectionHeader(trimmed) {
                 skipsYAMLNodeSection = true
@@ -65,6 +93,12 @@ struct RuleSchemeSourceSanitizer {
         }
 
         return output.joined(separator: "\n")
+    }
+
+    private static func isGeneralSecretEntry(_ trimmedLine: String) -> Bool {
+        guard let equal = trimmedLine.firstIndex(of: "=") else { return false }
+        let key = trimmedLine[..<equal].trimmingCharacters(in: .whitespaces).lowercased()
+        return key == "http-api"
     }
 
     /// `名称 = select, policy-path=https://airport/sub?token=…` keeps the group

@@ -39,6 +39,19 @@
 - Mac 直接分发：Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.33-80](https://github.com/pengchujin/tower/releases/tag/v1.0.33-80)（tag 指向 `7b24f37`）已公开并设为 Latest，回下载 SHA-256 一致：`ead0aacf956c8389a8b81160c691c0dbaea4d2d3eeab9953b46f3f6881213715`。
 - README 下载入口改为 v1.0.33-80；Homebrew cask 更新为 1.0.33,80（tap `08eb70b`），`brew style` / `brew audit` 通过，`brew reinstall --cask` 后 1.0.33（80）严格签名、Gatekeeper 通过、保留隔离标记；从 Finder 打开、主界面可交互尚未人工确认。
 
+## 未发布：第二轮审计修复（2026-12-11，2026-12-13 复核后提交）
+
+- **配置生成**：Surfboard 不写 `hijack-dns`、不写 Tailscale，规则选项只留 `no-resolve`，节点导出和预设规则也按 Surfboard 过滤；Loon / QuanX 写 DoH / DoQ（Loon 另有 DoH3），QuanX 加 `no-ipv6`；Egern 新增 `ipv6` 和 `dns`（`bootstrap` / `upstreams` / `forward`，字段见 [Egern DNS 文档](https://egernapp.com/docs/configuration/dns)）、Snell 混淆，`udp_relay` 和 TLS 字段只写给接受它们的类型，SOCKS / HTTP REALITY 跳过；mihomo / sing-box 把 REALITY 算作 TLS；sing-box 归一指纹、WireGuard 只走 `endpoints`、内联规则快速路径去引号并拒绝未知选项、远程 DNS 不再走没有节点的组；QuanX 正则逗号转义重写，凭据含分隔符的 mieru 跳过；Loon 写 ALPN。
+- **规则语法与 DNS**：`src` / `no-resolve` 按选项键识别；sing-box DNS 规则支持 DOMAIN-REGEX / WILDCARD；全局模式路由规则排在 `resolve` 前；规则集下载走代理。
+- **规则方案导入**：下载用不缓存的临时会话，拒绝 HTTPS→HTTP 跳转和 HTML 页面；去 BOM、`[Proxy Group]` 判断更严、读 `doh-server` / `doq-server` / `doh3-server`、修 YAML 块标量缩进、不再保存 `policy-path`；脱敏另去掉 `[MITM]`、`[Tailscale …]`、`#!MANAGED-CONFIG`、`http-api`。
+- **订阅与节点解析**：BOM、段标题后的注释、块状 `xhttp-opts`、一行多链接拆分、端口范围、JSON 布尔、WireGuard reserved、mieru `port: 0`、非有限的到期时间。混合粘贴拆成订阅 + 节点；编辑表单不再自动打开 TLS，`flow` 只给 VLESS，SSR / Hysteria 默认值修正。
+- **本地服务**：停止 / 启动用代号防竞态，重置数据时发停止通知；UA 不再做百分号解码。
+- **iCloud 同步**：journal 读取和已压缩 ID 合并改为协调读写，历史目录协调删除，清缓存。
+- **其他**：内存警告时清缓存；ICMP 在探测队列外解析 DNS 并取消超时；UDP mieru、QUIC TrustTunnel、MASQUE 不参加 TCP 测速；二维码临时文件取消即删，导出清理含隐藏文件；配置编辑器不折行、行号栏修正；Tailscale（加 Loon 3.5.4）和 TrustTunnel（Surge 6）文案更新。测试：`AuditFixes20261211Tests`。
+- **2026-12-13 复核时补的三处**：一键导入准备中被「重置数据」取消时不再弹原始错误、也不再退回分享面板（`ExportView` 捕获 `CancellationError`）；一行多个链接且备注带空格（`ss://…#香港 01 ss://…#日本 02`）时按链接拆分，后面的非链接词接回前一个链接的备注，不再把第二个节点连同凭据吞进第一个的名字；Egern DNS 值经 `yaml()` 加引号。各带回归测试。
+- 复核遗留（低）：混合粘贴先存订阅再解析节点，节点部分出错时订阅已保存，重试会重复；SS + ShadowTLS 会静默清掉用户选的 `http` 混淆（组合本身无效，应改为校验报错）。
+- 完整 TowerTests：XCTest 1610 项（9 跳过）、Swift Testing 106 项通过；本地化检查通过（1211 条）。Egern 的 DNS 段已随 2026-12-13 Egern 2.22 真机测试一起导入并连通。
+
 ## 未发布：Egern 2.22 放开 XHTTP、HTTPUpgrade、VLESS Encryption、Snell v6（2026-12-13）
 
 - 依据：Egern 2.22.0 App Store 更新说明（2026-12-11）。[官方代理文档](https://egernapp.com/docs/configuration/proxies) 2026-12-13 还没写这些字段，字段名按 Egern 作者提给 Sub-Store 的 [PR #690](https://github.com/sub-store-org/Sub-Store/pull/690)（2.44.44 合入，2.44.51 起默认输出）。

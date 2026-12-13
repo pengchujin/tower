@@ -225,11 +225,13 @@ enum ConfigurationSyntaxHighlighter {
     static func attributedString(
         for text: String,
         spans: [Span],
-        baseFont: UIFont
+        baseFont: UIFont,
+        lineBreakMode: NSLineBreakMode = .byWordWrapping
     ) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         paragraph.paragraphSpacing = 0
+        paragraph.lineBreakMode = lineBreakMode
 
         let attributed = NSMutableAttributedString(
             string: text,
@@ -800,6 +802,7 @@ final class ConfigurationLineNumberView: UIView {
         )
         guard glyphRange.location != NSNotFound else { return [] }
 
+        var lastLineIndex: Int?
         layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) {
             [weak self] lineRect, _, _, fragmentGlyphRange, _ in
             guard let self else { return }
@@ -807,7 +810,24 @@ final class ConfigurationLineNumberView: UIView {
                 ? layoutManager.characterIndexForGlyph(at: fragmentGlyphRange.location)
                 : max(0, textView.textStorage.length - 1)
             let lineIndex = lineIndex(containing: characterLocation)
+            // If a very long line still wraps into multiple fragments, draw
+            // its line number once at the first fragment instead of repeating it.
+            guard lastLineIndex != lineIndex else { return }
+            lastLineIndex = lineIndex
             let y = lineRect.minY
+                + textView.textContainerInset.top
+                - textView.contentOffset.y
+            result.append(VisibleLineNumber(
+                number: lineIndex + 1,
+                isSelected: lineIndex == selectedLineIndex,
+                y: y
+            ))
+        }
+        let extraRect = layoutManager.extraLineFragmentRect
+        if extraRect.height > 0, extraRect.intersects(visibleRect),
+           lineStarts.count > (lastLineIndex ?? -1) + 1 {
+            let lineIndex = lineStarts.count - 1
+            let y = extraRect.minY
                 + textView.textContainerInset.top
                 - textView.contentOffset.y
             result.append(VisibleLineNumber(
@@ -942,11 +962,17 @@ enum ConfigurationEditorTextViewFactory {
         textView.attributedText = ConfigurationSyntaxHighlighter.attributedString(
             for: text,
             spans: spans ?? ConfigurationSyntaxHighlighter.spans(in: text),
-            baseFont: font
+            baseFont: font,
+            lineBreakMode: .byClipping
         )
+        let typingParagraph = NSMutableParagraphStyle()
+        typingParagraph.lineSpacing = 3
+        typingParagraph.paragraphSpacing = 0
+        typingParagraph.lineBreakMode = .byClipping
         textView.typingAttributes = [
             .font: font,
             .foregroundColor: UIColor.label,
+            .paragraphStyle: typingParagraph,
         ]
         textView.selectedRange = NSRange(
             location: min(selectedRange.location, textView.textStorage.length),

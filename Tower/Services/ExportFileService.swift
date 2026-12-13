@@ -55,7 +55,7 @@ struct ExportFileService {
         guard let contents = try? fileManager.contentsOfDirectory(
             at: folder,
             includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
+            options: []
         ) else { return }
 
         for url in contents {

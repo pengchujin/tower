@@ -3514,7 +3514,8 @@ final class AppModel {
             return ConfigurationRequest(key: key, name: configurationName) {
                 ConfigurationGenerator(rules: ruleRepository).generateNodeSubscription(
                     nodes: currentNodes, target: resolvedTarget, excludedKinds: excluded,
-                    profileName: configurationName, supportedKindsOverride: supportedKindsOverride
+                    profileName: configurationName, supportedKindsOverride: supportedKindsOverride,
+                    surgeDialect: surgeDialect
                 )
             }
         }
@@ -3577,6 +3578,9 @@ final class AppModel {
                     supportedKindsOverride: supportedKindsOverride,
                     surgeDialect: surgeDialect
                 )
+            }
+            if surgeDialect == .surfboard {
+                return generated
             }
             return TailnetConfigurationWriter().apply(tailnetExports, to: generated)
         }
@@ -3853,6 +3857,7 @@ final class AppModel {
         isLANSharingStarting = false
         lanSharingToken = LANSubscriptionAccessTokenStore.rotate()
         DirectImportAccessTokenStore.rotate()
+        NotificationCenter.default.post(name: .towerDirectImportShouldStop, object: nil)
         exportService.purgeTemporaryShareFiles(olderThan: 0)
 
         iCloudSyncEnabled = false
@@ -4016,6 +4021,13 @@ final class AppModel {
         // Recent files may still be in a share sheet or being copied by the
         // app they were handed to, so only expired ones go here.
         exportService.purgeTemporaryShareFiles(olderThan: ExportFileService.sharingGracePeriod)
+    }
+
+    func handleMemoryWarning() {
+        generationCache = ConfigurationCache()
+        requestCache.removeAll()
+        RuleDownloadStore.clearMemoryCache()
+        CloudCommitCache.shared.removeAll()
     }
 
     func synchronizeWithCloud(showResult: Bool = false) async {

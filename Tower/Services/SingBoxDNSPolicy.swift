@@ -68,6 +68,14 @@ enum SingBoxDNSPolicy {
         for index in servers.indices where (servers[index]["tag"] as? String)?.hasPrefix("remote") == true {
             servers[index]["detour"] = proxy
         }
+        // Keep remote rule-set downloads off any DIRECT-capable selector,
+        // matching the remote DNS servers above.
+        if let proxy, var httpClients = configuration["http_clients"] as? [[String: Any]] {
+            for index in httpClients.indices {
+                httpClients[index]["detour"] = proxy
+            }
+            configuration["http_clients"] = httpClients
+        }
         // Global needs its own manual selector. Never reuse a regional group
         // (or a business selector whose current choice may be DIRECT).
         var globalProxy: String?
@@ -183,11 +191,13 @@ enum SingBoxDNSPolicy {
         }
         let index = (routeRules.firstIndex { $0["action"] as? String == "hijack-dns" } ?? -1) + 1
         routeRules.insert(contentsOf: [
+            // Global proxy sends domains straight to the proxy outbound without
+            // forcing a local DNS lookup first.
+            globalProxy.map { ["clash_mode": globalMode, "action": "route", "outbound": $0] }
+                ?? ["clash_mode": globalMode, "action": "reject"],
             // Resolve user destinations through DNS rules, not the separate
             // default_domain_resolver used to bootstrap outbound server names.
             ["action": "resolve"],
-            globalProxy.map { ["clash_mode": globalMode, "action": "route", "outbound": $0] }
-                ?? ["clash_mode": globalMode, "action": "reject"],
             ["clash_mode": directMode, "action": "route", "outbound": "DIRECT"]
         ], at: index)
         routeRules.append(["clash_mode": ruleMode, "action": "route", "outbound": finalGroup])
@@ -227,7 +237,12 @@ enum SingBoxDNSPolicy {
     }
 
     static func domainRules(from sources: [DomainSource]) -> [[String: Any]] {
-        let fields = ["DOMAIN": "domain", "DOMAIN-SUFFIX": "domain_suffix", "DOMAIN-KEYWORD": "domain_keyword"]
+        let fields = [
+            "DOMAIN": "domain",
+            "DOMAIN-SUFFIX": "domain_suffix",
+            "DOMAIN-KEYWORD": "domain_keyword",
+            "DOMAIN-REGEX": "domain_regex"
+        ]
         var result: [[String: Any]] = []
         var pendingPolicy: String?
         var pendingFields: [String: [String]] = [:]
@@ -251,12 +266,29 @@ enum SingBoxDNSPolicy {
             }
             let parts = entry.line.split(separator: ",", omittingEmptySubsequences: false)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            guard parts.count >= 2, let field = fields[parts[0].uppercased()], !parts[1].isEmpty else { continue }
+            guard parts.count >= 2 else { continue }
+            let ruleType = parts[0].uppercased()
+            let rawValue = RoutingRuleSyntax.unquote(parts[1])
+            guard !rawValue.isEmpty else { continue }
+            let field: String
+            let value: String
+            if let mapped = fields[ruleType] {
+                field = mapped
+                value = rawValue
+            } else if ruleType == "DOMAIN-WILDCARD" {
+                let regex = NSRegularExpression.escapedPattern(for: rawValue)
+                    .replacingOccurrences(of: "\\*", with: ".*")
+                    .replacingOccurrences(of: "\\?", with: ".")
+                field = "domain_regex"
+                value = "(?i)^\(regex)$"
+            } else {
+                continue
+            }
             if pendingPolicy != entry.policyName {
                 flush()
                 pendingPolicy = entry.policyName
             }
-            pendingFields[field, default: []].append(parts[1])
+            pendingFields[field, default: []].append(value)
         }
         flush()
         return result

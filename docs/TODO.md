@@ -58,7 +58,7 @@
   - 2026-11-15：Stash iOS 正式版跳到 **5.0.0**（App Store 2026-11-14），新增 VLESS / Trojan 的 gRPC（gun）、VLESS splithttp、XHTTP padding / XMUX、规则 pre-matching 拦截、Tailscale 状态管理；MTProto 是 Stash 本机的 MTProto 代理服务器（给 Telegram 客户端连），不是出站节点，和导出无关。stash.wiki macOS 发布说明仍停在 **4.2.0**，wiki 标注 XHTTP 需 macOS 4.3+，所以 `.clash` 白名单仍不能放开；Mac 4.3 出来或做版本偏好时把 5.0 的这几项一并复测。
   - 2026-11-17 复核分拣：stash.wiki 两份发布说明的哈希变了，但正文仍分别停在 iOS 3.4.0 / macOS 4.2.0，没有新增 Mac 版本。逐项结论：gRPC（gun）塔台已经给 Stash 写 VLESS / Trojan `grpc`，不用改；splithttp 解析时已归一成 `xhttp`，和 XHTTP（wiki 标 iOS 3.6+ / macOS 4.3+）一起等 Mac；`pre-matching` 在 [rule-types](https://stash.wiki/en/rules/rule-types) 标 Beta、**iOS 3.7+ / macOS 4.4+**，目前对 Stash 按 `ignorableOptions` 丢弃（规则照样拦截，只是时机晚），同样等 Mac 4.4 或版本偏好；SOCKS4 是入站 mixed 端口、个人热点、脚本事件 / GeoIP、traceroute、主题都与导出无关。结论：本轮 `.clash` 不改代码。
 - [ ] **「Clash」App 策略组图标**（1.0.7+ 正式）：2026-11-09 已按更新说明加入 `PolicyGroupIconSupport.drawsIcons`，组名不再带 Emoji（地区组保留国旗）。**待真机确认**图标确实显示；不显示就撤回。
-- [ ] **mihomo 系 `dns.ipv6`**：clash.md 写明默认 false；开 IPv6 时应同时写 `dns: ipv6: true`。
+- [x] **mihomo 系 `dns.ipv6`**：clash.md 写明默认 false；开 IPv6 时应同时写 `dns: ipv6: true`。（已于 `cb7619b` 修复。）
 - [ ] **Stash Tailscale Auth Key 可选**（3.4+ 支持 Web 登录）：改动涉及 CLAUDE.md 第 24 条，先确认。
 - [ ] **mihomo `load-balance` 的 `hash-key`**：导入方案还原时透传。
 
@@ -70,7 +70,7 @@
   - 2026-11-15：FlClash 0.9.4-pre.1 已把内核换成 mihomo 1.19.34（仅预发布，正式版出来再放开 FlClash）。mihomo Alpha 新增 Snell v6 可选 `userkey`（[#3460](https://github.com/MetaCubeX/mihomo/pull/3460)，作为 ClientID 发送，v6 以前拒绝），塔台还没有这个字段；进正式版后评估是否建模，带 `userkey` 的节点在不支持的客户端要跳过计数。
   - 2026-11-18：「Clash」App **1.0.18 正式版**（App Store 2026-11-16）更新说明写明「Core updated to mihomo v1.19.34」，已对 `.clashApple` 放开（白名单 `1...6`；v6 带 HTTP/TLS obfs 或 PSK 不在 12–255 字节时跳过计数，mihomo 1.19.34 `-t` 复验，见 HANDOFF）。其余 mihomo 系客户端仍早于 1.19.34，正式版跟进后逐个加。待真机：Clash 1.0.18 连一台 v6 节点。
   - 2026-11-21：**FlClash 0.9.4 正式版**（发布说明写明 mihomo v1.19.34）和 **Clash Party 2.0.5**（打包脚本拉 mihomo 最新正式版 = 1.19.34，推断）已放开，mihomo 1.19.34 `-t` 复验通过，见 HANDOFF。剩 Verge、ClashMac（27.1.9 未提内核）、Clash Mi（1.0.33 仍是预发布）。待真机：FlClash、Clash Party 各连一台 v6 节点。
-- [ ] Surge 写 Snell v6 时，节点带 `obfs` 仍会写出 `obfs=`（手册：v6 不支持 obfs），应改为跳过并计数。
+- [x] Surge 写 Snell v6 时，节点带 `obfs` 仍会写出 `obfs=`（手册：v6 不支持 obfs），应改为跳过并计数。（已于 `cb7619b` 修复。）
 - [ ] **Surge iOS 6.1.0 / Mac 6.13.0 的 TLS 参数**（2026-12-05 只有 iOS 6.100.0 TestFlight (4049) 和 Mac 6.13.0 Beta (13010)，[手册](https://manual.nssurge.com/policies/vless.html) 已标版本）：
   - `reality-mldsa65-verify`：对应分享链接 `pqv` / Xray `mldsa65Verify`。塔台目前**完全不解析 `pqv`**，所有客户端都静默丢掉（手册：不写该参数时不校验签名，节点照样能连，所以不是连不上，而是少了一层服务端校验）。正式版后给 `ProxyNode` 建模并写给 Surge；同时评估其他客户端能否表达，不能表达时是丢弃还是跳过计数要先定。Sub-Store 2.44.40 已跟进。
     - 2026-12-06：Stash iOS TestFlight 1382（[@StashFeed/293](https://t.me/StashFeed/293)）也支持了：VLESS、VMess、Trojan 的 Reality 设置可以填验证公钥，VLESS / Trojan 分享链接带 `pqv` 时会导入。YAML 字段名还没公开，等 stash.wiki 写明、正式版上架后，和 Surge 一起建模。

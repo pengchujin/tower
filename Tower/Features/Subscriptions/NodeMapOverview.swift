@@ -344,8 +344,10 @@ struct NodeMapOverview<Header: View>: View, Equatable {
     }
 
     private var presentationTaskID: NodeMapPresentation.Inputs {
+        // The "can't locate nodes" notice was removed; completed-without-result
+        // IP lookups no longer affect map clusters, so don't re-cluster for them.
         NodeMapPresentation.Inputs(nodes: nodes, countryCodes: model.nodeIPCountryCodes,
-                                   completedNodeIDs: model.countryResolutionCompletedNodeIDs)
+                                   completedNodeIDs: [])
     }
 
 }

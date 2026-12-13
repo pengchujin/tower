@@ -71,7 +71,7 @@ QuanX 的 `static` 策略组按名字记住用户上次选中的项，重新导�
 
 自定义规则在本机生成，不即时编译 MRS/SRS。内置 ACL4SSR 的已验证二进制可供兼容客户端引用：Stash / Clash / Clash Mi 使用 MRS，sing-box MT 使用 SRS；其他目标沿用兼容文本或内联。内容与编译源不一致时回退，不复用旧二进制覆盖新规则。发布流程固定源版本、哈希和不可变产物 URL。
 
-SS 插件支持 simple-obfs、WebSocket 模式 v2ray-plugin，以及下述 ShadowTLS 组合；WireGuard 多 Peer 不做有损压缩；Snell 等协议按各目标能力判断。Surge 输入目前仅解析 `[Proxy]` 中的 SS 行，其他行计入跳过。客户端是否接收分享、重复导入是否覆盖，由客户端决定，不能由生成成功推断连通。
+SS 插件支持 simple-obfs、WebSocket 模式 v2ray-plugin，以及下述 ShadowTLS 组合；WireGuard 多 Peer 不做有损压缩；Snell 等协议按各目标能力判断。Surge 输入目前解析 `[Proxy]` 中的 SS、Snell 和 MASQUE 行，其他行计入跳过。客户端是否接收分享、重复导入是否覆盖，由客户端决定，不能由生成成功推断连通。
 
 
 ### Shadowsocks + ShadowTLS
@@ -119,7 +119,7 @@ Karing 验收结论（2026-09-18）：官方示例虽有 ShadowTLS 字段，但�
 - **sing-box MT 暂停 MASQUE**：`masque-client` endpoint 要 sing-box 1.15，App Store 的 sing-box MT 仍是 1.14，遇到未知 endpoint 会整份配置加载失败。现在跳过并计数，等 MT 用上 1.15 稳定版再打开（`ClientTarget.singBoxSupportsMASQUE`）。
 - **Loon `tls-profile`**：只写官方列出的值，`chrome` 原样，`safari` / `ios` 写成 `safari-ios18`，Firefox、Edge 等不写（用 Loon 默认）。
 - **Loon `DOMAIN-WILDCARD`**（3.5.3，build 1008+）：`*.x` 仍改写成「后缀 x 且不是 x」的逻辑规则，旧版 Loon 也能读；其他 `*` / `?` 通配原样写 `DOMAIN-WILDCARD`，不再丢弃。
-- **Loon gRPC**（3.5.4，[节点文档](https://nsloon.app/docs/Node/#grpc)）：VMess / VLESS / Trojan 的 gRPC 写 `transport=grpc`、`grpc-service-name`（原值）、`host`（authority），支持 TLS、REALITY，VMess / VLESS 另支持 h2c（`over-tls=false`；塔台的 Trojan 一律 TLS，明文 `trojan://` 导入时就被拒绝）；带 Vision `flow` 的 VLESS gRPC 跳过计数（Loon 要求同时开 VLESS Encryption）。`grpc-mode` 按默认 gun。Loon 3.5.3 及更早不认识 gRPC，需升级。
+- **Loon gRPC**（3.5.4，[节点文档](https://nsloon.app/docs/Node/#grpc)）：VMess / VLESS / Trojan 的 gRPC 写 `transport=grpc`、`grpc-service-name`（原值）、`host`（authority），支持 TLS、REALITY，VMess / VLESS 另支持 h2c（`over-tls=false`；塔台的 Trojan 一律 TLS，明文 `trojan://` 导入时就被拒绝）；Vision 仅在同时开启 VLESS Encryption 时写入。`grpc-mode` 按默认 gun。Loon 3.5.3 及更早不认识 gRPC，需升级。
 - **Loon Snell / Gecko / XHTTP / VLESS Encryption**（3.5.4，[节点文档](https://nsloon.app/docs/Node/)）：Snell 只写 v4/v5（`obfs-name` none / http），其他版本、TLS 混淆、ShadowTLS 跳过；Hy2 Gecko 写 `gecko-password`；VLESS XHTTP 写 `path` / `host` / `xhttp-mode`；VLESS Encryption 拆成 `encryption-mode` / `-rtt` / `-public-keys` / `-padding`，Vision 只在开了 Encryption 时才写到 gRPC / XHTTP 上。都需要 Loon 3.5.4。
 - **Loon TLS 的 `sni`**：Loon 现行文档所有 TLS 节点都写 `sni`，旧的 `tls-name` 不再出现在文档里，Trojan / Hy2 / AnyTLS / VMess / VLESS 一律改写 `sni`（2026-12-11）。
 - **Snell v6 `mode`**：Surge 手册要求和服务端一致。塔台不保存 mode，`default`（或不写）照常导入；`unshaped`、`unsafe-raw` 拒绝导入并计入跳过数。

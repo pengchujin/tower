@@ -38,6 +38,9 @@ struct TowerApp: App {
                     guard hasSeenWelcome else { return }
                     await model.performForegroundOpenWork()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    model.handleMemoryWarning()
+                }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else {
                         if phase == .background { model.didEnterBackground() }

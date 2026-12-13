@@ -157,8 +157,9 @@ struct ClientImportURLBuilder {
                 .components(separatedBy: CharacterSet(charactersIn: ",=").union(.newlines).union(.controlCharacters))
                 .joined(separator: " ")
                 .trimmingCharacters(in: .whitespaces)
+            let safeURL = configurationURL.absoluteString.replacingOccurrences(of: ",", with: "%2C")
             let resource: [String: [String]] = [
-                "server_remote": ["\(configurationURL.absoluteString), tag=\(tag.isEmpty ? TowerBrand.localizedName : tag), as-policy=static"]
+                "server_remote": ["\(safeURL), tag=\(tag.isEmpty ? TowerBrand.localizedName : tag), as-policy=static"]
             ]
             guard let data = try? JSONSerialization.data(withJSONObject: resource, options: [.sortedKeys]),
                   let json = String(data: data, encoding: .utf8) else {
@@ -199,6 +200,10 @@ enum DirectImportAccessTokenStore {
     }
 }
 
+extension Notification.Name {
+    static let towerDirectImportShouldStop = Notification.Name("com.jzb.tower.directImportShouldStop")
+}
+
 @MainActor
 final class DirectImportService {
     typealias BeginBackgroundTask = @MainActor (@escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
@@ -206,6 +211,7 @@ final class DirectImportService {
 
     private var server: LocalConfigurationServer?
     private var expirationTask: Task<Void, Never>?
+    private var lifecycleGeneration = UUID()
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private let beginBackgroundTask: BeginBackgroundTask
     private let endBackgroundTask: EndBackgroundTask
@@ -223,6 +229,9 @@ final class DirectImportService {
         self.holdsBackgroundAssertion = holdsBackgroundAssertion
         self.beginBackgroundTask = beginBackgroundTask
         self.endBackgroundTask = endBackgroundTask
+        observers.observe(.towerDirectImportShouldStop, in: notificationCenter) { [weak self] in
+            self?.stop()
+        }
         guard holdsBackgroundAssertion else { return }
         // Back in the foreground the assertion is released but the server is
         // kept; leaving again takes a new one, so the next client switch
@@ -272,10 +281,16 @@ final class DirectImportService {
         let previousServer = server
         server = nil
         stop()
+        let generation = lifecycleGeneration
         await previousServer?.stopAndWait()
+        guard lifecycleGeneration == generation else { throw CancellationError() }
 
         let server = LocalConfigurationServer(configuration: configuration)
         let localURL = try await server.start()
+        guard lifecycleGeneration == generation else {
+            server.stop()
+            throw CancellationError()
+        }
         self.server = server
         beginBackgroundExecution()
 
@@ -291,6 +306,7 @@ final class DirectImportService {
     }
 
     func stop() {
+        lifecycleGeneration = UUID()
         expirationTask?.cancel()
         expirationTask = nil
         server?.stop()
@@ -367,11 +383,14 @@ final class LocalConfigurationServer: @unchecked Sendable {
         }
         return base.appendingPathComponent(fileName, isDirectory: false)
     }
+    private let stateLock = NSLock()
     private var listener: NWListener?
+    private var isStopped = false
     private let connections: LocalHTTPConnections
     private let preferredPort: UInt16
     /// The fixed port, unless another process holds it (see `start()`).
-    private(set) var port: UInt16
+    private var _port: UInt16
+    var port: UInt16 { stateLock.withLock { _port } }
 
     /// Open connections, for tests.
     var openConnectionCount: Int { connections.count }
@@ -383,7 +402,7 @@ final class LocalConfigurationServer: @unchecked Sendable {
     ) {
         connections = LocalHTTPConnections(queue: queue)
         self.preferredPort = preferredPort
-        port = preferredPort
+        _port = preferredPort
         body = Data(configuration.content.utf8)
         ajsonBody = configuration.anywhereAJSON.map { Data($0.utf8) }
         nodeSubscriptionTarget = configuration.target.copiesAggregatedSubscription(mode: configuration.contentMode)
@@ -411,12 +430,15 @@ final class LocalConfigurationServer: @unchecked Sendable {
         // port, and only a clash that persists should cost the stable URL.
         for attempt in 0..<3 {
             if attempt > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+            if stateLock.withLock({ isStopped }) { throw DirectImportError.localServerFailed }
             if let bound = try? await listen(on: fixed) {
-                port = bound
+                stateLock.withLock { _port = bound }
                 return configurationURL
             }
         }
-        port = try await listen(on: .any)
+        if stateLock.withLock({ isStopped }) { throw DirectImportError.localServerFailed }
+        let bound = try await listen(on: .any)
+        stateLock.withLock { _port = bound }
         return configurationURL
     }
 
@@ -426,7 +448,15 @@ final class LocalConfigurationServer: @unchecked Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port)
         let listener: NWListener
         do { listener = try NWListener(using: parameters) } catch { throw DirectImportError.localServerFailed }
-        self.listener = listener
+        let accepted: Bool = stateLock.withLock {
+            guard !isStopped else { return false }
+            self.listener = listener
+            return true
+        }
+        guard accepted else {
+            listener.cancel()
+            throw DirectImportError.localServerFailed
+        }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else {
                 connection.cancel()
@@ -435,38 +465,53 @@ final class LocalConfigurationServer: @unchecked Sendable {
             self.serve(connection)
         }
         do {
-            return try await LocalHTTPListener.start(listener, on: queue, error: DirectImportError.localServerFailed)
+            let bound = try await LocalHTTPListener.start(listener, on: queue, error: DirectImportError.localServerFailed)
+            stateLock.withLock { _port = bound }
+            return bound
         } catch {
-            if self.listener === listener { self.listener = nil }
+            stateLock.withLock {
+                if self.listener === listener { self.listener = nil }
+            }
             throw error
         }
     }
 
     func stop() {
-        listener?.cancel()
-        listener = nil
+        let active: NWListener? = stateLock.withLock {
+            isStopped = true
+            let current = listener
+            listener = nil
+            return current
+        }
+        active?.cancel()
         connections.closeAll()
     }
 
     /// Wait for the fixed port to be released before preparing a new export.
     /// Connections still waiting for their client to close hold the port too.
     func stopAndWait() async {
-        guard let listener else {
+        let active: NWListener? = stateLock.withLock {
+            isStopped = true
+            let current = listener
+            listener = nil
+            return current
+        }
+        guard let listener = active else {
             connections.closeAll()
             return
         }
-        self.listener = nil
+        let resumed = LocalHTTPStopResumeFlag()
         await withCheckedContinuation { continuation in
             queue.async { [connections] in
                 connections.closeAllOnQueue()
                 if case .cancelled = listener.state {
-                    continuation.resume()
+                    if resumed.claim() { continuation.resume() }
                     return
                 }
                 let previousHandler = listener.stateUpdateHandler
                 listener.stateUpdateHandler = { state in
                     previousHandler?(state)
-                    if case .cancelled = state { continuation.resume() }
+                    if case .cancelled = state, resumed.claim() { continuation.resume() }
                 }
                 listener.cancel()
             }
@@ -542,5 +587,18 @@ final class LocalConfigurationServer: @unchecked Sendable {
 
     private func send(_ data: Data, on connection: NWConnection) {
         LocalHTTPResponseWriter.send(data, on: connection, queue: queue)
+    }
+}
+
+private final class LocalHTTPStopResumeFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.withLock {
+            guard !claimed else { return false }
+            claimed = true
+            return true
+        }
     }
 }

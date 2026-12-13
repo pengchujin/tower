@@ -74,7 +74,9 @@ struct QRCodeScannerPreview: View {
             retry()
             isRequestingPermission = false
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { retry() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isAvailable || failure != nil { retry() }
+        }
     }
 
     private func retry() {

@@ -89,8 +89,9 @@ struct RuleSchemeParser {
         isBundled: Bool = false,
         useSelectedNodes: Bool = false
     ) throws -> RuleScheme {
-        guard let text = String(data: data, encoding: .utf8)
-            ?? String(data: data, encoding: .isoLatin1) else {
+        let body = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
+        guard let text = String(data: body, encoding: .utf8)
+            ?? String(data: body, encoding: .isoLatin1) else {
             throw RuleSchemeParseError.notReadableText
         }
         return try parse(
@@ -140,7 +141,8 @@ struct RuleSchemeParser {
         // A complete Surge configuration carries the same information in
         // [Proxy Group] and [Rule] that a subconverter config puts in
         // custom_proxy_group= and ruleset=, so both are accepted.
-        if !text.contains("custom_proxy_group="), text.lowercased().contains("[proxy group]") {
+        if !text.contains("custom_proxy_group="),
+           text.range(of: #"(?im)^[ \t]*\[proxy group\][ \t\r]*(?:[#;]|//|$)"#, options: .regularExpression) != nil {
             return try parseSurgeConfiguration(
                 text: text,
                 id: id,
@@ -694,6 +696,9 @@ struct RuleSchemeParser {
                 }
             }
             var parameters = parameterFields(entry.fields)
+            // `policy-path` holds the raw airport subscription URL/token; its
+            // inclusion semantics are already captured in `members`.
+            parameters.removeValue(forKey: "policy-path")
             if entry.kind == .conditional {
                 if let data = try? JSONSerialization.data(withJSONObject: entry.fields), let encoded = String(data: data, encoding: .utf8) { parameters["subnet-fields"] = encoded }
                 members = entry.fields.compactMap { field in
@@ -799,7 +804,7 @@ struct RuleSchemeParser {
                 continue
             }
 
-            if indent == 0, line == "dns:" {
+            if indent == 0, line == "dns:" || line.hasPrefix("dns: #") || line.hasPrefix("dns:\t#") {
                 inClashDNS = true
                 clashDNSList = nil
                 clashDNSListIndent = nil
@@ -820,7 +825,10 @@ struct RuleSchemeParser {
             if inGeneral, let value = assignmentValue(for: "dns-server", in: line) {
                 dnsServers += commaSeparatedValues(value)
             } else if inGeneral,
-                      let value = assignmentValue(for: "encrypted-dns-server", in: line) {
+                      let value = assignmentValue(for: "encrypted-dns-server", in: line)
+                        ?? assignmentValue(for: "doh-server", in: line)
+                        ?? assignmentValue(for: "doq-server", in: line)
+                        ?? assignmentValue(for: "doh3-server", in: line) {
                 encryptedDNSServers += commaSeparatedValues(value)
             } else if inGeneral,
                       let value = assignmentValue(for: "tower-remote-dns-server", in: line) {
@@ -1395,16 +1403,27 @@ struct SchemeYAMLReader {
                 guard !raw.prefix(while: { $0.isWhitespace }).contains("\t") else { throw RuleSchemeParseError.unsupportedSyntax }
             }
             if pending.isEmpty, brackets.isEmpty, quote == nil, let header = Self.blockScalarHeader(clean) {
+                // On `- key: |`, sibling keys of the mapping align with `key`,
+                // not with `-`, so the block scalar's parent indent is the key's
+                // column rather than the dash's column.
+                let parentIndent: Int
+                if header.prefix.hasPrefix("- "), header.prefix.hasSuffix(":") {
+                    let afterDash = header.prefix.dropFirst(1)
+                    let gap = afterDash.prefix { $0 == " " }.count
+                    parentIndent = indent + 1 + gap
+                } else {
+                    parentIndent = indent
+                }
                 var content: [String] = []
                 while lineIndex < rawLines.count {
                     let next = rawLines[lineIndex]
                     let isBlank = next.trimmingCharacters(in: .whitespaces).isEmpty
-                    guard isBlank || next.prefix(while: { $0 == " " }).count > indent else { break }
+                    guard isBlank || next.prefix(while: { $0 == " " }).count > parentIndent else { break }
                     content.append(next)
                     lineIndex += 1
                 }
                 guard blocks.count < 4_096 else { throw RuleSchemeParseError.unsupportedSyntax }
-                let value = try Self.blockScalar(content, parentIndent: indent, header: header)
+                let value = try Self.blockScalar(content, parentIndent: parentIndent, header: header)
                 let marker = blockScalarMarker + String(blocks.count)
                 blocks.append(value)
                 result.append(Line(indent: indent, text: header.prefix.isEmpty ? marker : header.prefix + " " + marker))

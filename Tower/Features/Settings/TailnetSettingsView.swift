@@ -40,7 +40,7 @@ struct TailnetListView: View {
                     Text("代理客户端开着的时候，也能通过 Tailscale 访问家里的电脑和局域网。塔台把它写成一个单独的策略，只有 Tailscale 地址、MagicDNS 和你填写的子网会走它，其他流量不受影响。")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("支持 Surge（iOS 5.21 / Mac 6.8 起）、Stash 3.4 起、Clash / mihomo（内核 1.19.25 起）和 sing-box MT。Stash 默认跳过 Tailscale 地址段，请用 MagicDNS 设备名访问。Shadowrocket、Loon、Quantumult X、Egern、Hiddify 和 Karing 暂不支持，导出时会跳过并提示。")
+                    Text("支持 Surge（iOS 5.21 / Mac 6.8 起）、Stash 3.4 起、Loon 3.5.4 起、Clash / mihomo（内核 1.19.25 起）和 sing-box MT。Stash 默认跳过 Tailscale 地址段，请用 MagicDNS 设备名访问。Shadowrocket、Quantumult X、Egern、Hiddify、Karing 和 Pharos Pro 暂不支持，导出时会跳过并提示。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -204,7 +204,7 @@ private struct TailnetEditorSheet: View {
                 } header: {
                     Text("Auth Key（可选）")
                 } footer: {
-                    Text("Stash、Clash / mihomo 和 sing-box MT 需要它；Surge 在自己的策略编辑页里登录，不写入 Auth Key。生成时请打开 Reusable；设备加入后，在 Tailscale 后台的 Machines 页面为它关闭 Key Expiry。只存在这台设备的钥匙串，不同步到 iCloud。")
+                    Text("Stash、Clash / mihomo 和 sing-box MT 需要它；Loon 有它时直接注册，留空可在浏览器里登录；Surge 在自己的策略编辑页里登录，不写入 Auth Key。生成时请打开 Reusable；设备加入后，在 Tailscale 后台的 Machines 页面为它关闭 Key Expiry。只存在这台设备的钥匙串，不同步到 iCloud。")
                 }
 
                 Section {

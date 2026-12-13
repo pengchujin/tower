@@ -538,12 +538,9 @@ struct RulesetContentView: View {
     @Environment(AppModel.self) private var model
     let ruleset: RuleSchemeRuleset
     @State private var lines: [String]?
+    @State private var lineCounts: [RuleLineKind: Int] = [:]
     @State private var searchText = ""
     @State private var kind: RuleLineKind?
-
-    private var counts: [RuleLineKind: Int] {
-        (lines ?? []).reduce(into: [:]) { $0[RuleLineKind(line: $1), default: 0] += 1 }
-    }
 
     private var visibleLines: [String] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -555,7 +552,7 @@ struct RulesetContentView: View {
     }
 
     private var kindPicker: some View {
-        let counts = counts
+        let counts = lineCounts
         let kinds = RuleLineKind.allCases.filter { counts[$0, default: 0] > 0 }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -635,7 +632,11 @@ struct RulesetContentView: View {
         .navigationTitle(RulesetPresentation.title(ruleset))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "搜索这个列表")
-        .task { lines = model.ruleLines(for: ruleset) }
+        .task {
+            let loaded = model.ruleLines(for: ruleset)
+            lines = loaded
+            lineCounts = loaded.reduce(into: [:]) { $0[RuleLineKind(line: $1), default: 0] += 1 }
+        }
         .accessibilityIdentifier("ruleset-content")
     }
 }

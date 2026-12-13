@@ -181,7 +181,20 @@ actor CloudSyncStore: CloudSnapshotSyncing {
     func removeRemoteSnapshot() throws {
         let url = try fileURL()
         let history = try journal().directory
-        if FileManager.default.fileExists(atPath: history.path) { try removeItem(history) }
+        if FileManager.default.fileExists(atPath: history.path) {
+            var historyCoordinationError: NSError?
+            var historyRemovalError: Error?
+            NSFileCoordinator().coordinate(writingItemAt: history, options: .forDeleting, error: &historyCoordinationError) { target in
+                do {
+                    if FileManager.default.fileExists(atPath: target.path) { try removeItem(target) }
+                } catch {
+                    historyRemovalError = error
+                }
+            }
+            if let historyCoordinationError { throw historyCoordinationError }
+            if let historyRemovalError { throw historyRemovalError }
+        }
+        CloudCommitCache.shared.removeAll(in: history.path)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         var coordinationError: NSError?
         var removalError: Error?

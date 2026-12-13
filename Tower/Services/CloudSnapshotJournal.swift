@@ -61,7 +61,8 @@ struct CloudSnapshotJournal {
                 commit = cached
             } else {
                 guard try Self.startDownloadIfNeeded(file) else { missing = true; continue }
-                commit = try decoder.decode(Commit.self, from: Data(contentsOf: file))
+                let data = try readData(from: file)
+                commit = try decoder.decode(Commit.self, from: data)
                 guard UUID(uuidString: commit.id) != nil, file.deletingPathExtension().lastPathComponent == commit.id else { throw CloudSyncError.conflict }
                 CloudCommitCache.shared.store(commit, at: file.path, stamp: stamp)
             }
@@ -282,10 +283,8 @@ struct CloudSnapshotJournal {
 
         // Throws while the list is still downloading: rewriting it from
         // nothing would forget ids an offline device may still name.
-        var known = try compactedIDs()
-        var lines = (try? String(contentsOf: compactedURL, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
-        for id in removed.sorted() where known.insert(id).inserted { lines.append(id) }
-        try writeData(Data(lines.suffix(Self.compactedIDLimit).joined(separator: "\n").utf8), to: compactedURL)
+        _ = try compactedIDs()
+        try appendCompactedIDs(removed.sorted())
 
         for record in records.values where !removed.contains(record.id) && record.parents.contains(where: removed.contains) {
             // Only markers sit at the edge: every full version is shallower.
@@ -319,8 +318,44 @@ struct CloudSnapshotJournal {
             return []
         }
         try Self.requireDownloaded(compactedURL)
-        let text = try String(contentsOf: compactedURL, encoding: .utf8)
+        let data = try readData(from: compactedURL)
+        let text = String(decoding: data, as: UTF8.self)
         return Set(text.split(whereSeparator: \.isNewline).map(String.init))
+    }
+
+    private func readData(from target: URL) throws -> Data {
+        var coordinationError: NSError?
+        var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: target, options: [], error: &coordinationError) { url in
+            result = Result { try Data(contentsOf: url) }
+        }
+        if let coordinationError { throw coordinationError }
+        return try result.get()
+    }
+
+    /// Reads and merges `compacted.txt` inside a single coordinated write so
+    /// concurrent compaction on two devices does not drop the other's ids.
+    private func appendCompactedIDs(_ added: [String]) throws {
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: compactedURL, options: [], error: &coordinationError) { url in
+            do {
+                let existing = (try? String(contentsOf: url, encoding: .utf8))?
+                    .split(whereSeparator: \.isNewline)
+                    .map(String.init) ?? []
+                var known = Set(existing)
+                var merged = existing
+                for id in added where known.insert(id).inserted {
+                    merged.append(id)
+                }
+                let payload = Data(merged.suffix(Self.compactedIDLimit).joined(separator: "\n").utf8)
+                try payload.write(to: url, options: [.atomic, .completeFileProtection])
+            } catch {
+                writeError = error
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        if let writeError { throw writeError }
     }
 
     private func write(_ record: Commit, extension suffix: String) throws {
@@ -384,5 +419,14 @@ final class CloudCommitCache: @unchecked Sendable {
     func retain(only paths: Set<String>, in directory: String) {
         lock.lock(); defer { lock.unlock() }
         entries = entries.filter { !$0.key.hasPrefix(directory) || paths.contains($0.key) }
+    }
+
+    func removeAll(in directory: String? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        if let directory {
+            entries = entries.filter { !$0.key.hasPrefix(directory) }
+        } else {
+            entries.removeAll()
+        }
     }
 }

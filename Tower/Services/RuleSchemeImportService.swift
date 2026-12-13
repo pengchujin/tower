@@ -81,9 +81,19 @@ struct RuleSchemeImportService {
     private let session: URLSession
     private static let batchSize = 6
 
-    init(store: RuleDownloadStore = RuleDownloadStore(), session: URLSession = .shared) {
+    /// Shared ephemeral session with no disk cache (CLAUDE.md #10) and an
+    /// HTTPS-only redirect guard (CLAUDE.md #16).
+    private static let defaultSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpShouldSetCookies = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return URLSession(configuration: configuration, delegate: HTTPSOnlyRedirectDelegate(), delegateQueue: nil)
+    }()
+
+    init(store: RuleDownloadStore = RuleDownloadStore(), session: URLSession? = nil) {
         self.store = store
-        self.session = session
+        self.session = session ?? Self.defaultSession
     }
 
     static func defaultName(for url: URL) -> String {
@@ -319,6 +329,7 @@ struct RuleSchemeImportService {
 
     private func download(_ url: URL, generation: UUID) async -> Bool {
         guard let payload = try? await fetch(url),
+              !Self.looksLikeWebPage(payload),
               let content = Self.ruleListText(payload) else {
             return false
         }
@@ -395,17 +406,26 @@ struct RuleSchemeImportService {
 
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
+            bytes.task.cancel()
             throw RuleImportError.badResponse
         }
+        if let responseScheme = http.url?.scheme?.lowercased(), responseScheme != "https" {
+            bytes.task.cancel()
+            throw RuleImportError.insecureURL
+        }
         guard (200 ..< 300).contains(http.statusCode) else {
+            bytes.task.cancel()
             throw RuleImportError.httpStatus(http.statusCode)
         }
         func tooLarge() -> Error {
-            limit == Self.maximumConfigurationBytes ? RuleImportError.fileTooLarge : URLError(.dataLengthExceedsMaximum)
+            bytes.task.cancel()
+            return limit == Self.maximumConfigurationBytes ? RuleImportError.fileTooLarge : URLError(.dataLengthExceedsMaximum)
         }
         if http.expectedContentLength > Int64(limit) { throw tooLarge() }
         var data = Data()
-        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+        if http.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(http.expectedContentLength), 1_048_576))
+        }
         var chunk = [UInt8]()
         chunk.reserveCapacity(64 * 1_024)
         for try await byte in bytes {
@@ -420,5 +440,17 @@ struct RuleSchemeImportService {
         guard data.count <= limit else { throw tooLarge() }
         guard !data.isEmpty else { throw RuleImportError.emptyBody }
         return data
+    }
+}
+
+/// Refuses HTTPS → HTTP redirects on rule downloads (CLAUDE.md #16).
+private final class HTTPSOnlyRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        request.url?.scheme?.lowercased() == "https" ? request : nil
     }
 }

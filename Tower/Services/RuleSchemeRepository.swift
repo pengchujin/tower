@@ -324,7 +324,7 @@ struct RuleSchemeRepository {
             guard inPayload, trimmed.hasPrefix("-") else { continue }
             var item = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
             if let quote = item.first, quote == "'" || quote == "\"" {
-                guard let close = item.dropFirst().lastIndex(of: quote) else { continue }
+                guard let close = Self.closingQuoteIndex(in: item, quote: quote) else { continue }
                 let inner = String(item[item.index(after: item.startIndex)..<close])
                 item = quote == "'"
                     ? inner.replacingOccurrences(of: "''", with: "'")
@@ -335,6 +335,31 @@ struct RuleSchemeRepository {
             if !item.isEmpty { result.append(item) }
         }
         return result
+    }
+
+    /// Finds the closing quote of a YAML single- or double-quoted scalar,
+    /// stopping before any trailing `# comment` that may itself hold quotes.
+    private static func closingQuoteIndex(in text: String, quote: Character) -> String.Index? {
+        var index = text.index(after: text.startIndex)
+        var escaped = false
+        while index < text.endIndex {
+            let character = text[index]
+            if quote == "'" {
+                if character == "'" {
+                    let next = text.index(after: index)
+                    if next < text.endIndex, text[next] == "'" {
+                        index = text.index(after: next)
+                        continue
+                    }
+                    return index
+                }
+            } else {
+                if character == "\"", !escaped { return index }
+                escaped = character == "\\" && !escaped
+            }
+            index = text.index(after: index)
+        }
+        return nil
     }
 }
 

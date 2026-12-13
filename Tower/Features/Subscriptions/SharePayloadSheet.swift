@@ -154,7 +154,10 @@ struct SharePayloadSheet: View {
             qrGenerationFailed = true
             return
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else {
+            try? FileManager.default.removeItem(at: artifact.fileURL)
+            return
+        }
 
         qrFileURL = artifact.fileURL
         if reduceMotion {
@@ -180,7 +183,9 @@ enum QRCodeShareArtifactBuilder {
 
     static func make(value: String, id: UUID) async -> QRCodeShareArtifact? {
         await Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return nil }
             guard let rendered = QRCodeRenderer.render(value) else { return nil }
+            guard !Task.isCancelled else { return nil }
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent(folderName, isDirectory: true)
             do {

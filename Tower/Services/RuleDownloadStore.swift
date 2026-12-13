@@ -166,6 +166,12 @@ private final class RuleFileCache: @unchecked Sendable {
         return entry
     }
 
+    func removeAll() {
+        lock.lock()
+        entries.removeAll()
+        lock.unlock()
+    }
+
     private static func stamp(of fileURL: URL) -> Stamp? {
         guard let values = try? fileURL.resourceValues(
             forKeys: [.contentModificationDateKey, .fileSizeKey]
@@ -173,6 +179,12 @@ private final class RuleFileCache: @unchecked Sendable {
             let modifiedAt = values.contentModificationDate,
             let size = values.fileSize else { return nil }
         return Stamp(modifiedAt: modifiedAt, size: size)
+    }
+}
+
+extension RuleDownloadStore {
+    static func clearMemoryCache() {
+        RuleFileCache.shared.removeAll()
     }
 }
 

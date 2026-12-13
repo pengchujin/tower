@@ -166,7 +166,7 @@ enum LANSubscriptionTargetResolver {
         explicitTarget: String?,
         userAgent: String?
     ) throws -> LANSubscriptionFormat {
-        let explicit = normalized(explicitTarget)
+        let explicit = normalizedTarget(explicitTarget)
         if let explicit, !explicit.isEmpty, explicit != "auto" {
             guard let format = explicitFormats[explicit] else {
                 throw LANSubscriptionRoutingError.unsupportedTarget
@@ -174,7 +174,7 @@ enum LANSubscriptionTargetResolver {
             return format
         }
 
-        let agent = normalized(userAgent) ?? ""
+        let agent = normalizedUserAgent(userAgent) ?? ""
         guard !agent.isEmpty else { throw LANSubscriptionRoutingError.unknownUserAgent }
 
         // More specific app names must be checked before their embedded core:
@@ -244,10 +244,19 @@ enum LANSubscriptionTargetResolver {
     ]
 
     static func normalized(_ value: String?) -> String? {
-        value?
-            .removingPercentEncoding?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
+        normalizedTarget(value)
+    }
+
+    private static func normalizedTarget(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let decoded = value.removingPercentEncoding ?? value
+        return decoded.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// HTTP `User-Agent` headers are never percent-encoded; passing them
+    /// through `removingPercentEncoding` turns a literal `%` into `nil`.
+    private static func normalizedUserAgent(_ value: String?) -> String? {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }
 
@@ -582,7 +591,9 @@ final class LANSubscriptionServer: @unchecked Sendable {
     private let listenerEnvironment: LANSubscriptionListenerEnvironment
     private let connections: LocalHTTPConnections
     private let headerTimeout: TimeInterval
+    private let stateLock = NSLock()
     private var listener: NWListener?
+    private var isStopped = false
 
     init(
         token: String,
@@ -615,21 +626,34 @@ final class LANSubscriptionServer: @unchecked Sendable {
         // is tried twice: clients keep this URL as their subscription address.
         for attempt in 0..<2 where port == nil {
             if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }
+            if stopped { throw LANSubscriptionServerError.failedToStart }
             do { port = try await listen(using: listenerEnvironment.parameters()) } catch { failure = error }
         }
-        if port == nil, let fallback = listenerEnvironment.fallbackParameters {
+        if port == nil, !stopped, let fallback = listenerEnvironment.fallbackParameters {
             // Another process holds the port. A saved URL then needs updating,
             // which still beats not sharing at all.
             port = try await listen(using: fallback())
         }
-        guard let port else { throw failure }
+        guard let port, !stopped else { throw failure }
         return try LANSubscriptionURLBuilder.make(host: address, port: port, token: token, target: nil)
+    }
+
+    private var stopped: Bool {
+        stateLock.withLock { isStopped }
     }
 
     private func listen(using parameters: NWParameters) async throws -> UInt16 {
         let listener: NWListener
         do { listener = try NWListener(using: parameters) } catch { throw LANSubscriptionServerError.failedToStart }
-        self.listener = listener
+        let accepted: Bool = stateLock.withLock {
+            guard !isStopped else { return false }
+            self.listener = listener
+            return true
+        }
+        guard accepted else {
+            listener.cancel()
+            throw LANSubscriptionServerError.failedToStart
+        }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else {
                 connection.cancel()
@@ -640,15 +664,22 @@ final class LANSubscriptionServer: @unchecked Sendable {
         do {
             return try await LocalHTTPListener.start(listener, on: queue, error: LANSubscriptionServerError.failedToStart)
         } catch {
-            if self.listener === listener { self.listener = nil }
+            stateLock.withLock {
+                if self.listener === listener { self.listener = nil }
+            }
             throw error
         }
     }
 
     /// Closes the listener and every connection still in flight.
     func stop() {
-        listener?.cancel()
-        listener = nil
+        let active: NWListener? = stateLock.withLock {
+            isStopped = true
+            let current = listener
+            listener = nil
+            return current
+        }
+        active?.cancel()
         connections.closeAll()
     }
 
@@ -850,7 +881,7 @@ enum LocalHTTPResponseWriter {
                     connection.cancel()
                     return
                 }
-                let deadline = DispatchWorkItem { connection.cancel() }
+                let deadline = DispatchWorkItem { [weak connection] in connection?.cancel() }
                 queue.asyncAfter(deadline: .now() + drainTimeout, execute: deadline)
                 drain(connection) {
                     deadline.cancel()

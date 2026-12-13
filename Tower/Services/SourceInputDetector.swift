@@ -16,7 +16,8 @@ struct SourceInputDetector {
     private let parser = SubscriptionParser()
 
     func detect(_ rawValue: String) -> SourceInputKind {
-        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = rawValue.hasPrefix("\u{FEFF}") ? String(rawValue.dropFirst()) : rawValue
+        let value = stripped.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return .unknown }
 
         if value.hasPrefix("{") || value.hasPrefix("[") {
@@ -34,13 +35,19 @@ struct SourceInputDetector {
             if subscriptions.count == meaningfulLines.count {
                 return .subscriptionBatch(count: subscriptions.count)
             }
-            let parsed = parser.parse(data: Data(value.utf8))
+            // Strip recognized subscription URLs before feeding the remainder
+            // to the node parser so a subscription link is never misimported
+            // as a broken HTTPS proxy node.
+            let nodeOnly = nonSubscriptionContent(value)
+            let parsed = nodeOnly.isEmpty ? SubscriptionParser.ParsedContent(nodes: [], rejectedLineCount: 0, notices: [], status: nil) : parser.parse(data: Data(nodeOnly.utf8))
             // A one-proxy `proxies:` snippet is how SSH and TrustTunnel nodes
             // are shared (they have no URI), so it reads as a single node.
             if parsed.nodes.count == 1, let node = parsed.nodes.first { return .node(node.kind) }
             if !parsed.nodes.isEmpty {
                 return .nodeBatch(count: parsed.nodes.count)
             }
+            if subscriptions.count == 1 { return .subscription }
+            if subscriptions.count > 1 { return .subscriptionBatch(count: subscriptions.count) }
         }
 
         let lowercased = value.lowercased()
@@ -70,8 +77,10 @@ struct SourceInputDetector {
     }
 
     func subscriptionURLs(_ rawValue: String) -> [String] {
-        rawValue.components(separatedBy: .newlines).compactMap { rawLine in
-            let value = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = rawValue.hasPrefix("\u{FEFF}") ? String(rawValue.dropFirst()) : rawValue
+        return stripped.components(separatedBy: .newlines).compactMap { rawLine in
+            let lineWithoutBOM = rawLine.hasPrefix("\u{FEFF}") ? String(rawLine.dropFirst()) : rawLine
+            let value = lineWithoutBOM.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty,
                   !value.hasPrefix("#"),
                   let components = URLComponents(string: value),
@@ -82,6 +91,21 @@ struct SourceInputDetector {
             }
             return httpProxyNode(value, components: components, scheme: scheme) == nil ? value : nil
         }
+    }
+
+    /// Returns `rawValue` with any lines recognized as subscription URLs
+    /// removed, so mixed pastes import subscriptions as subscriptions and
+    /// nodes as nodes.
+    func nonSubscriptionContent(_ rawValue: String) -> String {
+        let subscriptions = Set(subscriptionURLs(rawValue))
+        guard !subscriptions.isEmpty else { return rawValue }
+        return rawValue
+            .components(separatedBy: .newlines)
+            .filter { rawLine in
+                let stripped = rawLine.hasPrefix("\u{FEFF}") ? String(rawLine.dropFirst()) : rawLine
+                return !subscriptions.contains(stripped.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            .joined(separator: "\n")
     }
 
     /// HTTP(S) proxy links and subscription URLs share a scheme. The single
@@ -99,7 +123,7 @@ struct SourceInputDetector {
     /// has them too. A proxy link has no path to fetch, so credentials count
     /// only when the path is empty or a bare `/`.
     private func httpProxyNode(_ value: String, components: URLComponents, scheme: String) -> ProxyNode? {
-        let looksLikeProxy = (components.user != nil && ["", "/"].contains(components.path))
+        let looksLikeProxy = (components.user != nil && ["", "/"].contains(components.path) && components.query == nil)
             || (components.port != nil
                 && components.path.isEmpty
                 && (scheme == "http" || components.fragment != nil || components.query == nil))

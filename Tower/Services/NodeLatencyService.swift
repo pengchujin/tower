@@ -190,7 +190,9 @@ actor NodeLatencyService {
 
     private func supportsTCP(_ node: ProxyNode) -> Bool {
         switch node.kind {
-        case .hysteria, .hysteria2, .tuic, .wireguard: false
+        case .hysteria, .hysteria2, .tuic, .wireguard, .masque: false
+        case .mieru: (node.mieru?.transport ?? "TCP") != "UDP"
+        case .trustTunnel: node.trustTunnel?.quic != true
         default: true
         }
     }
@@ -247,11 +249,15 @@ private enum ICMPPingProbe {
 }
 
 private final class ICMPPingOperation: @unchecked Sendable {
+    private static let dnsQueue = DispatchQueue(label: "com.jzb.tower.icmp-dns", qos: .utility, attributes: .concurrent)
+    private static let sharedQueue = DispatchQueue(label: "com.jzb.tower.icmp-probe", qos: .utility)
+
     private let host: String
     private let timeout: TimeInterval
-    private let queue = DispatchQueue(label: "com.jzb.tower.icmp-probe")
+    private let queue = sharedQueue
     private var continuation: CheckedContinuation<Int, Error>?
     private var readSource: DispatchSourceRead?
+    private var timeoutWorkItem: DispatchWorkItem?
     private var socketFD: Int32 = -1
     private var identifier = UInt16.random(in: 1 ... .max)
     private var sequence = UInt16.random(in: 1 ... .max)
@@ -289,26 +295,43 @@ private final class ICMPPingOperation: @unchecked Sendable {
             return
         }
 
-        var hints = addrinfo()
-        // AI_ADDRCONFIG rejects valid loopback/numeric IPv4 addresses in some
-        // Simulator and Darwin configurations, so resolve the requested IPv4
-        // host without filtering it by the machine's active interfaces.
-        hints.ai_flags = 0
-        hints.ai_family = AF_INET
-        // ICMP is not a transport service that getaddrinfo needs to validate.
-        // Supplying SOCK_DGRAM + IPPROTO_ICMP is rejected as EAI_BADHINTS on
-        // Darwin even though the same pair is valid when creating the socket.
-        hints.ai_socktype = 0
-        hints.ai_protocol = 0
+        // Resolve off the shared serial queue so cancellation is never blocked
+        // behind a stalling getaddrinfo().
+        let hostCopy = host
+        Self.dnsQueue.async { [weak self] in
+            var hints = addrinfo()
+            // AI_ADDRCONFIG rejects valid loopback/numeric IPv4 addresses in some
+            // Simulator and Darwin configurations, so resolve the requested IPv4
+            // host without filtering it by the machine's active interfaces.
+            hints.ai_flags = 0
+            hints.ai_family = AF_INET
+            // ICMP is not a transport service that getaddrinfo needs to validate.
+            // Supplying SOCK_DGRAM + IPPROTO_ICMP is rejected as EAI_BADHINTS on
+            // Darwin even though the same pair is valid when creating the socket.
+            hints.ai_socktype = 0
+            hints.ai_protocol = 0
 
-        var result: UnsafeMutablePointer<addrinfo>?
-        let resolutionStatus = getaddrinfo(host, nil, &hints, &result)
-        guard resolutionStatus == 0, let addressInfo = result else {
-            finish(.failure(LatencyProbeError.resolutionFailed(resolutionStatus)))
-            return
+            var result: UnsafeMutablePointer<addrinfo>?
+            let resolutionStatus = getaddrinfo(hostCopy, nil, &hints, &result)
+            var resolvedAddress: Data?
+            if resolutionStatus == 0, let addressInfo = result, let addr = addressInfo.pointee.ai_addr {
+                resolvedAddress = Data(bytes: addr, count: Int(addressInfo.pointee.ai_addrlen))
+            }
+            if let result { freeaddrinfo(result) }
+
+            guard let self else { return }
+            self.queue.async { [weak self] in
+                guard let self, !self.wasCancelled, self.continuation != nil else { return }
+                guard let resolvedAddress else {
+                    self.finish(.failure(LatencyProbeError.resolutionFailed(resolutionStatus)))
+                    return
+                }
+                self.sendEcho(to: resolvedAddress)
+            }
         }
-        defer { freeaddrinfo(result) }
+    }
 
+    private func sendEcho(to resolvedAddress: Data) {
         let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)
         guard fd >= 0 else {
             finish(.failure(LatencyProbeError.socketFailed(errno)))
@@ -330,23 +353,27 @@ private final class ICMPPingOperation: @unchecked Sendable {
         let packet = makeEchoRequest(identifier: identifier, sequence: sequence)
         startedAt = DispatchTime.now().uptimeNanoseconds
         let sent = packet.withUnsafeBytes { bytes in
-            sendto(
-                fd,
-                bytes.baseAddress,
-                bytes.count,
-                0,
-                addressInfo.pointee.ai_addr,
-                addressInfo.pointee.ai_addrlen
-            )
+            resolvedAddress.withUnsafeBytes { addressBytes in
+                sendto(
+                    fd,
+                    bytes.baseAddress,
+                    bytes.count,
+                    0,
+                    addressBytes.bindMemory(to: sockaddr.self).baseAddress,
+                    socklen_t(resolvedAddress.count)
+                )
+            }
         }
         guard sent == packet.count else {
             finish(.failure(LatencyProbeError.sendFailed(errno)))
             return
         }
 
-        queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+        let workItem = DispatchWorkItem { [weak self] in
             self?.finish(.failure(LatencyProbeError.timeout))
         }
+        timeoutWorkItem = workItem
+        queue.asyncAfter(deadline: .now() + timeout, execute: workItem)
     }
 
     private func receivePacket() {
@@ -394,6 +421,8 @@ private final class ICMPPingOperation: @unchecked Sendable {
     private func finish(_ result: Result<Int, Error>) {
         guard let continuation else { return }
         self.continuation = nil
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
 
         if let source = readSource {
             readSource = nil
@@ -461,10 +490,13 @@ private enum TCPConnectProbe {
 }
 
 private final class TCPConnectOperation: @unchecked Sendable {
+    private static let sharedQueue = DispatchQueue(label: "com.jzb.tower.tcp-probe", qos: .utility)
+
     private let connection: NWConnection
     private let timeout: TimeInterval
-    private let queue = DispatchQueue(label: "com.jzb.tower.tcp-probe")
+    private let queue = sharedQueue
     private var continuation: CheckedContinuation<Int, Error>?
+    private var timeoutWorkItem: DispatchWorkItem?
     private var startedAt: UInt64 = 0
     private var wasCancelled = false
 
@@ -496,9 +528,11 @@ private final class TCPConnectOperation: @unchecked Sendable {
                     }
                 }
                 connection.start(queue: queue)
-                queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+                let workItem = DispatchWorkItem { [weak self] in
                     self?.finish(.failure(LatencyProbeError.timeout))
                 }
+                timeoutWorkItem = workItem
+                queue.asyncAfter(deadline: .now() + timeout, execute: workItem)
             }
         }
     }
@@ -513,6 +547,8 @@ private final class TCPConnectOperation: @unchecked Sendable {
     private func finish(_ result: Result<Int, Error>) {
         guard let continuation else { return }
         self.continuation = nil
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
         connection.stateUpdateHandler = nil
         connection.cancel()
         continuation.resume(with: result)

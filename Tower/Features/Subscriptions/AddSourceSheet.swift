@@ -586,7 +586,7 @@ struct AddSourceSheet: View {
             } header: {
                 Text(verbatim: "TrustTunnel")
             } footer: {
-                Text("只在服务器的 rules.toml 设置了 client_random_auth_key 时填写。目前只有 Surge 测试版支持，其他客户端会跳过此节点。")
+                Text("只在服务器的 rules.toml 设置了 client_random_auth_key 时填写。目前仅 Surge 6（iOS 6.0 / Mac 6.12 起）支持，其他客户端会跳过此节点。")
             }
         }
 
@@ -912,25 +912,43 @@ struct AddSourceSheet: View {
                     try model.addManualNode(manualDraft)
                 }
             } else {
+                let subscriptions = detector.subscriptionURLs(sourceValue)
+                let nodeContent = detector.nonSubscriptionContent(sourceValue)
                 switch detectedKind {
                 case .subscription:
                     try await model.addSubscription(
                         name: name,
-                        urlString: sourceValue,
+                        urlString: subscriptions.first ?? sourceValue,
                         userAgent: customUserAgent,
                         dnsOverHTTPSURL: dnsOverHTTPSURL
                     )
                 case .subscriptionBatch:
                     try await model.addSubscriptions(
                         name: name,
-                        urlStrings: detector.subscriptionURLs(sourceValue),
+                        urlStrings: subscriptions,
                         userAgent: customUserAgent,
                         dnsOverHTTPSURL: dnsOverHTTPSURL
                     )
                 case .node:
-                    try model.addLocalNode(name: name, uri: sourceValue)
+                    if !subscriptions.isEmpty {
+                        try await model.addSubscriptions(
+                            name: name,
+                            urlStrings: subscriptions,
+                            userAgent: customUserAgent,
+                            dnsOverHTTPSURL: dnsOverHTTPSURL
+                        )
+                    }
+                    try model.addLocalNode(name: name, uri: nodeContent)
                 case .nodeBatch:
-                    try model.addLocalNodes(name: name, content: sourceValue)
+                    if !subscriptions.isEmpty {
+                        try await model.addSubscriptions(
+                            name: name,
+                            urlStrings: subscriptions,
+                            userAgent: customUserAgent,
+                            dnsOverHTTPSURL: dnsOverHTTPSURL
+                        )
+                    }
+                    try model.addLocalNodes(name: name, content: nodeContent)
                 case .unknown:
                     throw SubscriptionError.noSupportedNodes
                 }

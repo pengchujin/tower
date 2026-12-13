@@ -374,6 +374,9 @@ struct ExportView: View {
                 let url = try await directImportService.prepareNodeSubscriptionURL(configuration)
                 UIPasteboard.general.string = url.absoluteString
                 model.showToast(String(localized: "订阅链接已复制"), symbol: "doc.on.doc.fill")
+            } catch is CancellationError {
+                // Stopped by a data reset: nothing to show, nothing to share.
+                directImportService.stop()
             } catch {
                 directImportService.stop()
                 model.showToast(error.localizedDescription, symbol: "exclamationmark.triangle.fill")
@@ -419,6 +422,10 @@ struct ExportView: View {
                     export(configuration)
                 }
             }
+        } catch is CancellationError {
+            // A data reset stopped the server mid-prepare; never fall back to
+            // sharing the configuration the user just asked to erase.
+            directImportService.stop()
         } catch {
             directImportService.stop()
             model.showToast(error.localizedDescription, symbol: "exclamationmark.triangle.fill")
@@ -1438,7 +1445,6 @@ private struct ExportResultDetails: View {
                 }
                 .lineSpacing(4)
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 12)
@@ -1465,8 +1471,10 @@ private struct ExportResultDetails: View {
                 if index > 0 { Divider() }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: node.name).font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: node.kind.title).font(.caption).foregroundStyle(.secondary)
                     Text(verbatim: node.reason).font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 12)
@@ -1482,6 +1490,7 @@ private struct ExportResultDetails: View {
                         .padding(.top, 3)
                     Text(verbatim: configuration.diagnostics[index])
                         .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 12)

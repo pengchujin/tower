@@ -267,9 +267,12 @@ struct SubscriptionUsage: Codable, Hashable, Sendable {
             case "download": usage.downloadBytes = clampedBytes(value); matched = true
             case "total": usage.totalBytes = clampedBytes(value); matched = true
             case "expire":
-                // A zero expiry means "never", not 1970.
+                // A zero expiry means "never", not 1970; non-finite values
+                // (`inf`/`nan`) break JSONEncoder persistence.
                 // Some panels send milliseconds; seconds stay below 1e11 until year 5138.
-                if value > 0 { usage.expiresAt = Date(timeIntervalSince1970: value > 1e11 ? value / 1000 : value) }
+                if value.isFinite, value > 0 {
+                    usage.expiresAt = Date(timeIntervalSince1970: value > 1e11 ? value / 1000 : value)
+                }
                 matched = true
             default: break
             }
@@ -2310,7 +2313,9 @@ enum ExportFilePresentation {
         let cleaned = fallback.components(separatedBy: forbidden).joined(separator: " ")
             .replacingOccurrences(of: "  ", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return String((cleaned.isEmpty ? TowerBrand.localizedName : cleaned).prefix(80))
+            .drop(while: { $0 == "." })
+        let finalName = String(cleaned).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((finalName.isEmpty ? TowerBrand.localizedName : finalName).prefix(80))
     }
 
     static func contentDisposition(fileName: String) -> String {
@@ -2323,8 +2328,9 @@ enum ExportFilePresentation {
         } else if fileName.canBeConverted(to: .ascii) {
             fallback = fileName.components(separatedBy: headerUnsafe).joined(separator: " ")
         } else {
-            let fileExtension = (fileName as NSString).pathExtension
-            fallback = fileExtension.isEmpty ? "Tower" : "Tower.\(fileExtension)"
+            let rawExtension = (fileName as NSString).pathExtension
+            let safeExtension = rawExtension.components(separatedBy: headerUnsafe).joined()
+            fallback = safeExtension.isEmpty ? "Tower" : "Tower.\(safeExtension)"
         }
         return "attachment; filename=\"\(fallback)\"; filename*=UTF-8''\(encoded)"
     }

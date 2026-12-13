@@ -318,7 +318,11 @@ struct ManualNodeDraft: Equatable {
         udpRelayMode = node.udpRelayMode ?? ""
         cipher = node.cipher ?? (node.kind == .vmess ? "auto" : "aes-256-gcm")
         transport = node.transport ?? "tcp"
-        tls = node.tls
+        // `security` already captures TLS / REALITY for editable protocols and
+        // preserves TLS on Shadowsocks + v2ray-plugin. Leaving `tls` false lets
+        // the user turn TLS off in the security picker without `makeNode()`
+        // OR-ing the stale flag back on.
+        tls = false
         sni = node.sni ?? ""
         hostHeader = node.hostHeader ?? ""
         path = node.path ?? ""
@@ -331,9 +335,9 @@ struct ManualNodeDraft: Equatable {
         flow = node.flow ?? ""
         skipCertificateVerification = node.skipCertificateVerification
         alterID = String(node.alterID ?? 0)
-        protocolName = node.protocolName ?? "origin"
+        protocolName = node.protocolName ?? (node.kind == .shadowsocksR ? "origin" : "")
         protocolParam = node.protocolParam ?? ""
-        obfs = node.obfs ?? "none"
+        obfs = node.obfs ?? (node.kind == .hysteria ? "" : "none")
         obfsParam = node.obfsParam ?? ""
         idleSessionCheckInterval = String(node.idleSessionCheckInterval ?? 30)
         idleSessionTimeout = String(node.idleSessionTimeout ?? 30)
@@ -344,11 +348,15 @@ struct ManualNodeDraft: Equatable {
 
     mutating func applyDefaults(for selectedKind: ProxyKind) {
         kind = selectedKind
+        tls = false
+        if selectedKind != .vless { flow = "" }
         switch selectedKind {
         case .shadowsocks:
+            security = "none"
             cipher = "aes-256-gcm"
             obfs = "none"
         case .shadowsocksR:
+            security = "none"
             cipher = "aes-256-cfb"
             protocolName = "origin"
             obfs = "plain"
@@ -373,6 +381,7 @@ struct ManualNodeDraft: Equatable {
             idleSessionTimeout = "30"
             minIdleSession = "0"
         case .snell:
+            security = "none"
             version = "4"
             obfs = "none"
         case .tuic, .masque:
@@ -500,7 +509,10 @@ struct ManualNodeDraft: Equatable {
         if usesReality, normalizedRealityKey.isEmpty {
             throw ManualNodeValidationError.missingRealityPublicKey
         }
-        if usesReality, !["tcp", "grpc"].contains(normalizedTransport.lowercased()) {
+        let lowercasedTransport = normalizedTransport.lowercased()
+        let preservesImportedRealityTransport = preserved?.kind == kind
+            && preserved?.transport?.lowercased() == lowercasedTransport
+        if usesReality, !["tcp", "grpc", "xhttp"].contains(lowercasedTransport), !preservesImportedRealityTransport {
             throw ManualNodeValidationError.incompatibleRealityTransport
         }
         let parsedIdleSessionCheckInterval: Int?
@@ -580,7 +592,7 @@ struct ManualNodeDraft: Equatable {
             realityShortID: usesReality && !normalizedRealityShortID.isEmpty ? normalizedRealityShortID : nil,
             certificateFingerprint: enablesTLS && !usesReality && !pin.isEmpty ? pin : nil,
             fingerprint: usesReality && !normalizedFingerprint.isEmpty ? normalizedFingerprint : nil,
-            flow: !normalizedFlow.isEmpty ? normalizedFlow : nil,
+            flow: kind == .vless && !normalizedFlow.isEmpty ? normalizedFlow : nil,
             skipCertificateVerification: skipCertificateVerification,
             alterID: parsedAlterID,
             protocolName: kind == .shadowsocksR
@@ -636,6 +648,12 @@ struct ManualNodeDraft: Equatable {
             node.shadowTLS = shadowTLS
             node.udpRelayEnabled = shadowTLSUDPRelay
             node.fingerprint = shadowTLSFingerprint
+            // ShadowTLS conflicts with simple-obfs; clearing the form's default
+            // "none" keeps `ConfigurationGenerator.writes` from skipping the node.
+            if kind == .shadowsocks || (node.obfs ?? "").lowercased() == "none" {
+                node.obfs = nil
+                node.obfsParam = nil
+            }
         }
         if let preserved, preserved.kind == kind {
             restore(preserved, into: &node, usesReality: usesReality)

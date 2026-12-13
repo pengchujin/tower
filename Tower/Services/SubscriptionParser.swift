@@ -221,14 +221,14 @@ struct SubscriptionService: SubscriptionFetching {
                 .map { String(disposition[$0]).trimmingCharacters(in: .whitespaces) }
             guard let captured, !captured.isEmpty else { continue }
             let fileName = captured.removingPercentEncoding ?? captured
-            if let title = decodedProfileTitle((fileName as NSString).deletingPathExtension) {
+            if let title = decodedProfileTitle((fileName as NSString).deletingPathExtension, percentDecode: false) {
                 return title
             }
         }
         return nil
     }
 
-    private static func decodedProfileTitle(_ rawValue: String) -> String? {
+    private static func decodedProfileTitle(_ rawValue: String, percentDecode: Bool = true) -> String? {
         let trimmed = rawValue.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n\"'"))
         let decoded: String
         if trimmed.lowercased().hasPrefix("base64:"),
@@ -236,7 +236,7 @@ struct SubscriptionService: SubscriptionFetching {
            let value = String(data: data, encoding: .utf8) {
             decoded = value
         } else {
-            decoded = trimmed.removingPercentEncoding ?? trimmed
+            decoded = percentDecode ? (trimmed.removingPercentEncoding ?? trimmed) : trimmed
         }
         let result = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
         return result.isEmpty ? nil : result
@@ -369,7 +369,7 @@ extension URLSession: SubscriptionURLSessionLoading {
         }
         var data = Data()
         if response.expectedContentLength > 0 {
-            data.reserveCapacity(Int(response.expectedContentLength))
+            data.reserveCapacity(min(Int(response.expectedContentLength), 1_048_576))
         }
         var chunk = [UInt8]()
         chunk.reserveCapacity(64 * 1_024)
@@ -593,9 +593,7 @@ struct SubscriptionParser {
         // The same test parseClashYAML starts from. A bare `contains` also
         // matched a link whose remark read `proxies:…`, and the whole URI list
         // then went to the YAML reader and came back empty.
-        if text.components(separatedBy: .newlines).contains(where: {
-            $0.trimmingCharacters(in: .whitespaces) == "proxies:"
-        }) {
+        if text.components(separatedBy: .newlines).contains(where: { isClashSectionHeader($0, key: "proxies") }) {
             let parsed = parseClashYAML(text, sourceID: sourceID)
             let marked = restoringAmbiguousRegionalNames(parsed.nodes)
                 .map(markingSubscriptionMetadata)
@@ -612,19 +610,45 @@ struct SubscriptionParser {
             .components(separatedBy: .newlines)
             .flatMap { line -> [String] in
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                // Some lists put several links on one line. Only a line that
-                // really holds more than one `scheme://` is split: a lone link
-                // whose remark has unencoded spaces (`#🇭🇰 香港 01`), a Snell /
-                // MASQUE proxy line with IPv6 or a colon-separated pin, and a
-                // spaced `STATUS=` line are all one entry. Splitting those cut
-                // the name at its first space or dropped the line silently.
+                guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return [] }
+                // Some lists put several links on one line. Only split when
+                // the line holds multiple whitespace-separated tokens that
+                // actually start with a node scheme: a comment with URLs, a
+                // single link whose remark has unencoded spaces or a website
+                // URL (`#官网 https://…`), a Snell/MASQUE line, and a spaced
+                // `STATUS=` line all stay intact as one entry.
                 if trimmed.components(separatedBy: "://").count > 2,
                    !trimmed.hasPrefix(SubscriptionUsage.statusPrefix) {
-                    return trimmed.components(separatedBy: .whitespaces).filter(containsNodeScheme)
+                    let tokens = trimmed.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+                    let schemeTokens = tokens.filter { token in
+                        guard startsWithNodeScheme(token) else { return false }
+                        let lower = token.lowercased()
+                        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+                            guard let components = URLComponents(string: token) else { return false }
+                            return components.port != nil || components.user != nil
+                        }
+                        return true
+                    }
+                    guard schemeTokens.count >= 2, let first = tokens.first, schemeTokens.first == first else {
+                        return [trimmed]
+                    }
+                    // Each node link starts a new entry. A token that is not
+                    // a link continues the previous link's remark when that
+                    // link has one (`ss://…#香港 01 ss://…#日本 02`), so
+                    // neither node swallows the other; otherwise it is stray
+                    // text and dropped, as before.
+                    var entries: [String] = []
+                    for token in tokens {
+                        if schemeTokens.contains(token) {
+                            entries.append(token)
+                        } else if let last = entries.last, last.contains("#") {
+                            entries[entries.count - 1] = last + " " + token
+                        }
+                    }
+                    return entries
                 }
                 return [trimmed]
             }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
 
         var nodes: [ProxyNode] = []
         var rejected = 0
@@ -822,7 +846,8 @@ struct SubscriptionParser {
               fields.count >= 3,
               fields[0].lowercased() == "ss",
               !fields[1].isEmpty,
-              let port = Int(fields[2]) else { return nil }
+              let port = Int(fields[2]),
+              (1...65_535).contains(port) else { return nil }
 
         var options: [String: String] = [:]
         for field in fields.dropFirst(3) {
@@ -903,7 +928,8 @@ struct SubscriptionParser {
     }
 
     func parseURI(_ rawValue: String, sourceID: UUID? = nil) -> ProxyNode? {
-        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = rawValue.hasPrefix("\u{FEFF}") ? String(rawValue.dropFirst()) : rawValue
+        let value = stripped.trimmingCharacters(in: .whitespacesAndNewlines)
         let lowercased = value.lowercased()
         // Snell has no URI form at all. It is shared as the Surge proxy line it
         // is written as, so that line is what Tower accepts.
@@ -1345,13 +1371,12 @@ struct SubscriptionParser {
         guard let separator = raw.firstIndex(of: "=") else { return nil }
         let name = String(raw[..<separator]).trimmingCharacters(in: .whitespaces)
         let body = String(raw[raw.index(after: separator)...])
-        let fields = body.components(separatedBy: ",").map {
-            $0.trimmingCharacters(in: .whitespaces)
-        }
+        let fields = surgeProxyFields(body)
         guard !name.isEmpty,
               fields.first?.lowercased() == "snell",
               fields.count >= 3,
-              let port = Int(fields[2]) else { return nil }
+              let port = Int(fields[2]),
+              (1...65_535).contains(port) else { return nil }
 
         let server = normalizedHost(fields[1])
         guard !server.isEmpty else { return nil }
@@ -1827,7 +1852,7 @@ struct SubscriptionParser {
                 ?? (carriesReality ? query["fingerprint"] : nil),
             flow: flow,
             skipCertificateVerification: ["1", "true"].contains(
-                query["allowinsecure"] ?? query["insecure"] ?? query["allow_insecure"] ?? ""
+                (query["allowinsecure"] ?? query["insecure"] ?? query["allow_insecure"] ?? "").lowercased()
             ),
             protocolName: kind == .hysteria ? query["protocol"] : nil,
             // Hysteria 1's obfs is a single shared string, not Hysteria 2's
@@ -1961,8 +1986,12 @@ struct SubscriptionParser {
     /// faithfully rejects the proxy rather than importing a different one.
     private func parseMieruClash(_ fields: [String: String], sourceID: UUID?) -> ProxyNode? {
         guard let rawServer = fields["server"], !rawServer.isEmpty else { return nil }
-        let portRange = fields["port-range"].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " '\"")) }
-        let explicitPort = fields["port"].flatMap { Int($0) }
+        let rawPortRange = fields["port-range"]?
+            .trimmingCharacters(in: CharacterSet(charactersIn: " '\""))
+        let portRange = (rawPortRange?.isEmpty == false) ? rawPortRange : nil
+        let rawExplicitPort = fields["port"].flatMap { Int($0) }
+        // mihomo treats `port: 0` alongside `port-range` as Go's zero value.
+        let explicitPort = (rawExplicitPort == 0 && portRange != nil) ? nil : rawExplicitPort
         // mihomo forbids both; either alone is fine.
         guard (explicitPort == nil) != (portRange == nil) else { return nil }
         let port: Int
@@ -2122,7 +2151,7 @@ struct SubscriptionParser {
 
     private func parseClashYAML(_ text: String, sourceID: UUID?) -> ParsedContent {
         let lines = text.components(separatedBy: .newlines)
-        guard let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "proxies:" }) else {
+        guard let start = lines.firstIndex(where: { isClashSectionHeader($0, key: "proxies") }) else {
             return .init(nodes: [], rejectedLineCount: 1)
         }
 
@@ -2138,12 +2167,12 @@ struct SubscriptionParser {
         var itemIndentation: Int?
         // The key a bare sequence element belongs to, for the same reason.
         var pendingSequenceKey: String?
-        // `plugin-opts:` / `obfs-opts:` written as a block. Their children are
-        // kept under the parent's name: flattened, Snell's `obfs-opts: mode:
-        // http` read as Snell v6's own `mode` and the node was rejected, and
-        // its `host` leaked into the proxy's HTTP Host.
-        var nestedBlock: (key: String, indentation: Int)?
-        let prefixedBlockKeys: Set<String> = ["plugin-opts", "obfs-opts"]
+        // `plugin-opts:` / `obfs-opts:` / `xhttp-opts:` written as a block.
+        // Their children (including nested `headers:`) are kept under the
+        // parent's name so keys do not collide with top-level fields and
+        // `clashXHTTPOptionsAreExpressible` can validate every option.
+        var nestedBlocks: [(key: String, indentation: Int)] = []
+        let prefixedBlockKeys: Set<String> = ["plugin-opts", "obfs-opts", "xhttp-opts"]
         // A `key: |` block scalar — SSH private keys arrive this way. Without
         // it the key's `-----BEGIN` line read as a list item and the node was
         // torn apart.
@@ -2186,7 +2215,7 @@ struct SubscriptionParser {
                 itemIndentation = indentation
                 if !current.isEmpty { dictionaries.append(current) }
                 current = [:]
-                nestedBlock = nil
+                nestedBlocks = []
                 inside = true
                 pendingSequenceKey = nil
                 let remainder = strippingYAMLComment(trimmed.dropFirst().trimmingCharacters(in: .whitespaces))
@@ -2197,7 +2226,7 @@ struct SubscriptionParser {
                     if openBlock(pair.0, pair.1, keyIndentation: indentation + 2) { continue }
                     if pair.1.isEmpty {
                         pendingSequenceKey = pair.0
-                        if prefixedBlockKeys.contains(pair.0) { nestedBlock = (pair.0, indentation + 2) }
+                        if prefixedBlockKeys.contains(pair.0) { nestedBlocks = [(pair.0, indentation + 2)] }
                     }
                 }
             } else if inside, trimmed.hasPrefix("-") {
@@ -2226,11 +2255,20 @@ struct SubscriptionParser {
                 let existing = current[key] ?? ""
                 current[key] = existing.isEmpty ? element : existing + "," + element
             } else if inside, let pair = parseYAMLPair(trimmed) {
-                if let parent = nestedBlock, indentation > parent.indentation {
-                    current[parent.key + "." + pair.0] = pair.1
+                while let last = nestedBlocks.last, indentation <= last.indentation {
+                    nestedBlocks.removeLast()
+                }
+                if let parent = nestedBlocks.last {
+                    let fullKey = parent.key + "." + pair.0
+                    current[fullKey] = pair.1
+                    if pair.1.isEmpty {
+                        nestedBlocks.append((fullKey, indentation))
+                    }
                     continue
                 }
-                nestedBlock = prefixedBlockKeys.contains(pair.0) && pair.1.isEmpty ? (pair.0, indentation) : nil
+                if prefixedBlockKeys.contains(pair.0), pair.1.isEmpty {
+                    nestedBlocks = [(pair.0, indentation)]
+                }
                 current[pair.0] = pair.1
                 pendingSequenceKey = pair.1.isEmpty ? pair.0 : nil
                 if openBlock(pair.0, pair.1, keyIndentation: indentation) { pendingSequenceKey = nil }
@@ -2450,7 +2488,7 @@ struct SubscriptionParser {
                 // written — and `type: https` is HTTP over TLS by name. The
                 // share-link reader already sets all of these.
                 tls: [.trojan, .trustTunnel, .hysteria, .hysteria2, .tuic, .anytls].contains(kind)
-                    || type == "https" || pluginTLS || boolString(dictionary["tls"]),
+                    || type == "https" || hasRealityOptions || pluginTLS || boolString(dictionary["tls"]),
                 sni: dictionary["servername"] ?? dictionary["sni"],
                 hostHeader: sip003Plugin == "v2ray-plugin" ? obfsHost : dictionary["authority"] ?? dictionary["host"],
                 path: pluginPath
@@ -2547,7 +2585,7 @@ struct SubscriptionParser {
     private func clashHosts(_ lines: [String]) -> [String: String] {
         guard let start = lines.firstIndex(where: {
             !$0.hasPrefix(" ") && !$0.hasPrefix("\t")
-                && $0.trimmingCharacters(in: .whitespacesAndNewlines) == "hosts:"
+                && isClashSectionHeader($0, key: "hosts")
         }) else { return [:] }
         var table: [String: String] = [:]
         var pendingKey: String?
@@ -2617,6 +2655,7 @@ struct SubscriptionParser {
 
         let kind = dictionary["type"].flatMap { clashKind($0.lowercased()) }
         let usesTLS = boolString(dictionary["tls"])
+            || dictionary["type"]?.lowercased() == "https"
             || [.trojan, .trustTunnel, .hysteria, .hysteria2, .tuic, .anytls, .masque].contains(kind)
         if usesTLS, (dictionary["servername"] ?? "").isEmpty, (dictionary["sni"] ?? "").isEmpty {
             dictionary["sni"] = original
@@ -2689,7 +2728,12 @@ struct SubscriptionParser {
     private func inlineJSONValue(_ value: Any) -> String? {
         if let string = value as? String { return string }
         if value is NSNull { return nil }
-        if let number = value as? NSNumber { return number.stringValue }
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return number.boolValue ? "true" : "false"
+            }
+            return number.stringValue
+        }
         guard JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
               let string = String(data: data, encoding: .utf8) else { return nil }
@@ -2719,7 +2763,7 @@ struct SubscriptionParser {
             "ws-opts", "http-opts", "h2-opts", "http-upgrade-opts", "xhttp-opts"
         ]
         for optionKey in transportOptionKeys {
-            guard let rawOptions = source[optionKey] else { continue }
+            guard let rawOptions = source[optionKey], !rawOptions.isEmpty else { continue }
             let options = parseInlineYAMLMap(rawOptions)
             if result["path"] == nil { result["path"] = options["path"] }
             if result["host"] == nil { result["host"] = options["host"] }
@@ -2728,6 +2772,23 @@ struct SubscriptionParser {
                 let headers = parseInlineYAMLMap(rawHeaders)
                 result["host"] = headers["host"]
             }
+        }
+        // Block-style `xhttp-opts:` keeps prefixed children (`xhttp-opts.*`) so
+        // `clashXHTTPOptionsAreExpressible` can inspect every nested field.
+        if result["path"] == nil, let path = source["xhttp-opts.path"], !path.isEmpty { result["path"] = path }
+        if result["host"] == nil, let host = source["xhttp-opts.host"], !host.isEmpty { result["host"] = host }
+        if result["mode"] == nil, let mode = source["xhttp-opts.mode"], !mode.isEmpty { result["mode"] = mode }
+        if result["host"] == nil {
+            if let host = source["xhttp-opts.headers.host"], !host.isEmpty {
+                result["host"] = host
+            } else if let rawHeaders = source["xhttp-opts.headers"], !rawHeaders.isEmpty {
+                result["host"] = parseInlineYAMLMap(rawHeaders)["host"]
+            }
+        }
+        // Block-style `ws-opts:` / `http-opts:` / `h2-opts:` / `http-upgrade-opts:`
+        // with inline `headers: {Host: …}` lands on top-level `headers`.
+        if result["host"] == nil, let rawHeaders = source["headers"], !rawHeaders.isEmpty {
+            result["host"] = parseInlineYAMLMap(rawHeaders)["host"]
         }
 
         if let rawGRPC = source["grpc-opts"] {
@@ -3059,14 +3120,25 @@ struct SubscriptionParser {
         return name.isEmpty ? trimmed : name
     }
 
+    private func isClashSectionHeader(_ rawLine: String, key: String) -> Bool {
+        let stripped = strippingYAMLComment(rawLine.trimmingCharacters(in: .whitespacesAndNewlines))
+        return stripped == "\(key):"
+    }
+
+    private static let nodeSchemes = [
+        "ss://", "ssr://", "vmess://", "vless://", "trojan://",
+        "hysteria2://", "hy2://", "hysteria://", "hy://", "tuic://", "wireguard://", "wg://",
+        "anytls://", "socks5://", "socks://", "http://", "https://", "mierus://"
+    ]
+
     private func containsNodeScheme(_ value: String) -> Bool {
         let lowercased = value.lowercased()
-        return [
-            "ss://", "ssr://", "vmess://", "vless://", "trojan://",
-            "hysteria2://", "hy2://", "hysteria://", "tuic://", "wireguard://", "wg://",
-            "anytls://", "socks5://", "socks://", "http://", "https://", "mierus://"
-        ]
-            .contains(where: lowercased.contains)
+        return Self.nodeSchemes.contains(where: lowercased.contains)
+    }
+
+    private func startsWithNodeScheme(_ value: String) -> Bool {
+        let lowercased = value.lowercased()
+        return Self.nodeSchemes.contains(where: lowercased.hasPrefix)
     }
 
     /// Normalises YAML/URI list scalars (`[a, b]`, `a,b`) without touching
@@ -3085,7 +3157,10 @@ struct SubscriptionParser {
     /// the WARP endpoint refused the handshake.
     private func wireGuardReserved(_ raw: String?) -> String {
         let values = csvValues(raw ?? "")
-        guard values.count == 1, Int(values[0]) == nil else { return values.joined(separator: ",") }
+        // A single token with 3+ characters may be a 3-byte Base64 reserved
+        // value (including all-digit strings like "1234" -> [215, 109, 248]).
+        guard values.count == 1,
+              Int(values[0]) == nil || values[0].count == 4 else { return values.joined(separator: ",") }
         var base64 = values[0]
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
