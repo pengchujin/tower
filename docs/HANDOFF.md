@@ -1,5 +1,12 @@
 # 当前交接
 
+## 1.0.34（85）TestFlight（2026-12-13）
+
+- 只递增构建号，版本仍是 1.0.34（App Store 上架的是 1.0.33）。内容：84 之后的全部「未发布」各节——QuanX 证书校验、第一轮审计修复（`cb7619b`）、Loon 3.5.4 的 gRPC / Snell / Gecko / XHTTP / Encryption / mieru / Tailscale / `sni`、明文 Trojan 拒绝、首页地图提示移除、Egern 2.22（`9b19cd8`）、第二轮审计修复（`89adc54`）。更新日志 `docs/releases/1.0.34.md`。
+- ACL4SSR 更新到上游 `ecd741b`（规则内容与 `079be51` 相同，只有固定的提交号变化）：产物独立发布于 `e243606`，清单绑定该提交（本机 mihomo 1.19.31 / sing-box 1.14.2），`--verify-published` 回读 207 个文件通过。
+- 完整 TowerTests：XCTest 1610 项（9 跳过）、Swift Testing 106 项通过；发布脚本测试、本地化检查通过。发布提交 `d9b7f13`。
+- 本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（85），Mac 为 arm64 / x86_64；云签名导出、上传后处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-85/`。没有提交 App Store 审核，没有做 Mac 直接分发（GitHub Release / Homebrew 仍是 84）。
+
 ## 1.0.34（84）TestFlight 与 Mac 分发（2026-12-04）
 
 - 内容：Pharos Pro 导出目标与一键导入（#55，`7886eb1`）、QuanX 1.9.0 Hysteria 2（`200da97`）、SNI 去掉 `http(s)://` 和 ML-KEM VLESS 自动带 `support-x25519mlkem768`（#59，`188e54d`）、Snell `obfs-opts` ShadowTLS（`d94426f`）。更新日志 `docs/releases/1.0.34.md`。
