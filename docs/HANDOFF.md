@@ -5,7 +5,9 @@
 - TestFlight 反馈（84）：Hysteria 2 节点 `alpn=h3,h2,http/1.1` 导出到 Surge 后要手动改才能用。导入端原样保留列表没错；导出给 Surge 写成了 `alpn="h3,h2,http/1.1"`。Hysteria 2 / TUIC 走 QUIC，只能协商 `h3` 系，`h2` / `http/1.1` 没有意义。
 - 修法：`appendSurgeTLS` 对 `.hysteria2` / `.tuic` 先用 `ConfigurationGenerator.quicALPN` 去掉 `h2`、`http/1.1`、`http/1.0`，结果只剩 `h3` 时不写（Surge 手册 policies/tls.html：「When unset, TUIC and Hysteria 2 use h3」），其他值（如 `h3-29`）照写、多值仍加引号。TCP 协议和其他客户端不变。
 - 测试：`TUICHysteriaTests.testSurgeQUICNodesDropTCPOnlyALPN`。完整 TowerTests：XCTest 1611 项（9 跳过）、Swift Testing 106 项通过；已覆盖安装真机。未验：本机 Surge Mac 是 6.4.4，低于支持 `alpn` 的 6.7.0，没做 Surge 实连，等反馈用户确认。
-- 发布：提交 `0fae3f1`，ACL4SSR 仍是 `ecd741b`（`--check-latest` / `--verify-published` 通过）。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（86），Mac 为 arm64 / x86_64；云签名导出、上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-86/`。没有做 Mac 直接分发（GitHub Release / Homebrew 仍是 85）。
+- 发布：提交 `0fae3f1`，ACL4SSR 仍是 `ecd741b`（`--check-latest` / `--verify-published` 通过）。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（86），Mac 为 arm64 / x86_64；云签名导出、上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-86/`。
+- Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-86](https://github.com/pengchujin/tower/releases/tag/v1.0.34-86)（tag 指向 `0fae3f1`）已公开并设为 Latest，回下载 SHA-256 一致：`a59641f0e207af4d129175bcd5b83d9a07736e9e7aa298fd4b971ba6302c2a44`。
+- README 下载入口改为 v1.0.34-86；Homebrew cask 更新为 1.0.34,86（tap `9b48c3f`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后 1.0.34（86）严格签名、Gatekeeper 通过、保留隔离标记，`open` 启动后进程常驻、无 syspolicyd 拦截；从 Finder 打开、主界面可交互尚未人工确认。
 
 ## 1.0.34（85）TestFlight（2026-12-13）
 
