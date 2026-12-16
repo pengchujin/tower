@@ -93,7 +93,8 @@ struct ConfigurationGenerator {
                 preset: preset,
                 regionGroups: regionGroups,
                 shadowrocket: false,
-                surgeDialect: surgeDialect
+                surgeDialect: surgeDialect,
+                clientFingerprints: Self.writesSurgeClientFingerprint(target: target, surgeDialect: surgeDialect)
             )
         case .shadowrocket:
             // Shadowrocket accepts Clash YAML directly. Keeping nodes in that
@@ -827,7 +828,8 @@ struct ConfigurationGenerator {
                 ? "  []\n"
                 : supported.map { clashNode($0, target: target) }.joined(separator: "\n") + "\n")
         case .surge, .surgeMac:
-            content = supported.map { surgeNode($0, shadowrocket: false) }.joined(separator: "\n")
+            let clientFingerprints = Self.writesSurgeClientFingerprint(target: target, surgeDialect: surgeDialect)
+            content = supported.map { surgeNode($0, shadowrocket: false, clientFingerprints: clientFingerprints) }.joined(separator: "\n")
                 + (supported.isEmpty ? "" : "\n")
         case .loon:
             content = supported.map(loonNode).joined(separator: "\n") + (supported.isEmpty ? "" : "\n")
@@ -2279,7 +2281,10 @@ struct ConfigurationGenerator {
         output += "test-timeout = 5\n\n[Proxy]\n"
         output += "\n"
         for node in inlineNodes {
-            output += surgeNode(node, shadowrocket: target == .shadowrocket) + "\n"
+            output += surgeNode(
+                node, shadowrocket: target == .shadowrocket,
+                clientFingerprints: Self.writesSurgeClientFingerprint(target: target, surgeDialect: surgeDialect)
+            ) + "\n"
         }
         output += surgeWireGuardSections(inlineNodes)
         output += "\n[Proxy Group]\n"
@@ -3191,7 +3196,8 @@ struct ConfigurationGenerator {
         preset: RulePreset,
         regionGroups: [RegionStrategyGroup],
         shadowrocket: Bool,
-        surgeDialect: SurgeDialect = .surge
+        surgeDialect: SurgeDialect = .surge,
+        clientFingerprints: Bool = false
     ) -> String {
         let target: ClientTarget = shadowrocket ? .shadowrocket : .surge
         let names = inlineNodes.map { NodeRegionResolver.displayName(for: $0) }
@@ -3217,7 +3223,7 @@ struct ConfigurationGenerator {
         """
         output += "\n"
         for node in inlineNodes {
-            output += surgeNode(node, shadowrocket: shadowrocket) + "\n"
+            output += surgeNode(node, shadowrocket: shadowrocket, clientFingerprints: clientFingerprints) + "\n"
         }
         output += surgeWireGuardSections(inlineNodes)
         output += "\n[Proxy Group]\n"
@@ -3298,7 +3304,7 @@ struct ConfigurationGenerator {
         return output
     }
 
-    private func surgeNode(_ source: ProxyNode, shadowrocket: Bool) -> String {
+    private func surgeNode(_ source: ProxyNode, shadowrocket: Bool, clientFingerprints: Bool = false) -> String {
         let node = source.withTransportHostAsSNI
         let name = confName(NodeRegionResolver.displayName(for: node))
         var components: [String] = []
@@ -3461,6 +3467,9 @@ struct ConfigurationGenerator {
         // No mieru policy in Surge; `supports` filters it out first.
         case .mieru, .unknown:
             components = ["direct"]
+        }
+        if !shadowrocket, clientFingerprints, Self.surgeAppliesClientFingerprint(node) {
+            appendValue(Self.surgeClientFingerprint(node.fingerprint), key: "client-fingerprint", to: &components)
         }
         if !shadowrocket {
             appendValue(certificatePin(node), key: "server-cert-fingerprint-sha256", to: &components)
@@ -3628,7 +3637,8 @@ struct ConfigurationGenerator {
     /// Surge 6's `vless` policy (manual.nssurge.com/policies/vless.html).
     /// Only nodes `surgeAcceptsVLESS` passed reach here. REALITY implies TLS,
     /// and Surge ignores skip-cert-verify under it, so neither is written;
-    /// `fp` has no field because Surge sends its own ClientHello. UDP is
+    /// `fp` becomes `client-fingerprint` only for Surge Mac 6.13+ (see
+    /// `surgeClientFingerprint`), written by `surgeNode`. UDP is
     /// always XUDP and needs no switch. XHTTP picks its HTTP version from the
     /// TLS settings and `alpn`, exactly as Xray does, so `alpn` is passed on
     /// unchanged.
@@ -3713,6 +3723,42 @@ struct ConfigurationGenerator {
     }
 
     private static let surgeQUICKinds: Set<ProxyKind> = [.hysteria2, .tuic]
+
+    /// `client-fingerprint` is documented for Surge iOS 6.1.0+ / Mac 6.13.0+
+    /// (manual.nssurge.com/policies/tls.html). Surge iOS on the App Store is
+    /// still 6.0.x, and the same `.surge` file is what iOS imports, so only
+    /// the Surge Mac target writes it. Surfboard's manual has no such key.
+    static func writesSurgeClientFingerprint(target: ClientTarget, surgeDialect: SurgeDialect) -> Bool {
+        target == .surgeMac && surgeDialect != .surfboard
+    }
+
+    /// The manual applies `client-fingerprint` to TLS-over-TCP proxies only:
+    /// HTTPS, SOCKS5-TLS, Trust Tunnel, Trojan, AnyTLS, and VMess / VLESS with
+    /// TLS or REALITY. QUIC protocols and the Shadow TLS handshake ignore it.
+    static func surgeAppliesClientFingerprint(_ node: ProxyNode) -> Bool {
+        switch node.kind {
+        case .trojan, .anytls: return true
+        case .http, .socks5, .vmess: return node.tls
+        case .vless: return node.tls || node.usesReality
+        case .trustTunnel: return node.trustTunnel?.quic != true
+        default: return false
+        }
+    }
+
+    /// Maps a share link's uTLS `fp` onto Surge's values. Surge reproduces a
+    /// real client's ClientHello rather than forging one, so only the two
+    /// families it ships are mapped: Chromium-based browsers to
+    /// `chromium-155`, Safari / iOS to `apple-26`. Anything else (`firefox`,
+    /// `android`, `random`, `randomized`, …) has no Surge equivalent and is
+    /// left to Surge's default `auto` rather than guessed.
+    static func surgeClientFingerprint(_ fingerprint: String?) -> String? {
+        guard let value = fingerprint?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
+        switch value {
+        case "chrome", "chromium", "edge", "360", "qq": return "chromium-155"
+        case "safari", "ios", "apple": return "apple-26"
+        default: return nil
+        }
+    }
 
     /// The ALPN entries that can be negotiated over QUIC.
     static func quicALPN(_ alpn: String?) -> [String] {

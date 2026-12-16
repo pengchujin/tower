@@ -1,5 +1,13 @@
 # 当前交接
 
+## 未发布：Surge Mac 6.13 写 `client-fingerprint`（2026-12-16）
+
+- 依据：Surge 手册 [policies/tls.html](https://manual.nssurge.com/policies/tls.html) 标 `client-fingerprint` 为 iOS 6.1.0+ / Mac 6.13.0+；Surge Mac 6.13.0 正式版 2026-12-14 上 Sparkle，Surge iOS 正式版仍是 6.0.x，所以只有 `surgeMac` 目标写，`surge`（iOS）、Surfboard、Shadowrocket 的 INI 写法不写。三条路径都覆盖：预设、规则方案、仅节点订阅（局域网订阅 `surge-mac` 走 exactClient，同一份生成）。
+- 映射（`ConfigurationGenerator.surgeClientFingerprint`）：分享链接 / YAML 的 uTLS `fp` 为 `chrome` / `chromium` / `edge` / `360` / `qq` → `chromium-155`，`safari` / `ios` / `apple` → `apple-26`；`firefox`、`android`、`random`、`randomized` 等 Surge 没有对应的值不写，交给 Surge 默认 `auto`（目前等于 `apple-26`），不猜。
+- 适用范围（`surgeAppliesClientFingerprint`）按手册：HTTPS、SOCKS5-TLS、Trojan、AnyTLS、带 TLS 的 VMess、带 TLS 或 REALITY 的 VLESS、非 h3 的 Trust Tunnel；Hysteria 2、TUIC、MASQUE、Shadow TLS 不写（QUIC 自己构造 ClientHello）。写在行尾、`server-cert-fingerprint-sha256` 之前。
+- `ech-config` 没做：核对后确认塔台在导入时静默丢掉分享链接的 `ech`、Clash `ech-opts`、sing-box `tls.ech`，要先给 `ProxyNode` 建模，记在 TODO。
+- 测试：新增 `SurgeClientFingerprintTests`（4 项：映射、只有 Surge Mac 写、方案 / 仅节点路径、QUIC / 明文 / 未映射值不写）；所有引用 `surgeMac` 的 29 个测试类共 497 项通过。未验：Surge Mac 6.13 真机导入连通。
+
 ## 1.0.34（86）TestFlight：Surge 的 Hysteria 2 / TUIC `alpn`（2026-12-13）
 
 - TestFlight 反馈（84）：Hysteria 2 节点 `alpn=h3,h2,http/1.1` 导出到 Surge 后要手动改才能用。导入端原样保留列表没错；导出给 Surge 写成了 `alpn="h3,h2,http/1.1"`。Hysteria 2 / TUIC 走 QUIC，只能协商 `h3` 系，`h2` / `http/1.1` 没有意义。
