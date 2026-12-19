@@ -971,7 +971,10 @@ struct ProxyNode: Identifiable, Codable, Hashable {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let lowered = trimmed.lowercased()
         guard lowered.hasPrefix("http://") || lowered.hasPrefix("https://"),
-              let host = URLComponents(string: trimmed)?.host, !host.isEmpty else { return value }
+              let components = URLComponents(string: trimmed),
+              let host = components.host, !host.isEmpty else { return value }
+        // `host` decodes Punycode; `encodedHost` keeps `xn--` as written.
+        if let encoded = components.encodedHost, !encoded.isEmpty, !encoded.contains("%") { return encoded }
         return host
     }
 

@@ -978,7 +978,7 @@ struct SubscriptionParser {
             ? "wireguard://" + raw.dropFirst("wg://".count)
             : raw
         guard let components = URLComponents(string: normalized),
-              let rawHost = components.host, !rawHost.isEmpty else { return nil }
+              let rawHost = serverHost(of: components), !rawHost.isEmpty else { return nil }
         let query = Dictionary((components.queryItems ?? []).map {
             ($0.name.lowercased(), $0.value ?? "")
         }) { _, new in new }
@@ -1648,7 +1648,7 @@ struct SubscriptionParser {
               let decodedAuthority = decodeBase64String(encodedAuthority),
               decodedAuthority.contains("@"),
               let components = URLComponents(string: "\(scheme)://\(decodedAuthority)"),
-              let rawHost = components.host else { return nil }
+              let rawHost = serverHost(of: components) else { return nil }
 
         let remainder = String(body[authorityEnd...])
         let fragment: String?
@@ -1707,7 +1707,7 @@ struct SubscriptionParser {
             authorityPortHopping = split.ports
         }
         guard let components = URLComponents(string: normalized),
-              let rawHost = components.host else { return nil }
+              let rawHost = serverHost(of: components) else { return nil }
         let defaultHTTPPort: Int? = kind == .http
             ? (components.scheme?.lowercased() == "https" ? 443 : 80)
             : nil
@@ -2020,7 +2020,7 @@ struct SubscriptionParser {
     /// some clients (Loon) only speak TCP. The full `mieru://` link is a
     /// binary protobuf and is not read.
     private func parseMieruURI(_ raw: String, sourceID: UUID?) -> ProxyNode? {
-        guard let components = URLComponents(string: raw), let host = components.host, !host.isEmpty else { return nil }
+        guard let components = URLComponents(string: raw), let host = serverHost(of: components), !host.isEmpty else { return nil }
         let items = components.queryItems ?? []
         let values: (String) -> [String] = { key in items.filter { $0.name.lowercased() == key }.compactMap(\.value) }
         let ports = values("port"), protocols = values("protocol").map { $0.uppercased() }
@@ -2997,9 +2997,25 @@ struct SubscriptionParser {
 
     private func parseEndpoint(_ value: String) -> (host: String, port: Int)? {
         guard let components = URLComponents(string: "tcp://\(value)"),
-              let host = components.host,
+              let host = serverHost(of: components),
               let port = components.port else { return nil }
         return (normalizedHost(host), port)
+    }
+
+    /// The server address of a share link, in ASCII. `URLComponents.host`
+    /// decodes Punycode on current systems (`xn--ghq880n3na965a.com` comes
+    /// back as `高速下载.com`), and Surge, among others, cannot parse a proxy
+    /// line whose server is not ASCII, so the whole node was dropped
+    /// (TestFlight feedback on 1.0.34 (84), 2026-12-17). `encodedHost` keeps
+    /// Punycode as written and IDNA-encodes a Unicode host. A percent-encoded
+    /// host is decoded first and then IDNA-encoded the same way.
+    private func serverHost(of components: URLComponents) -> String? {
+        if let encoded = components.encodedHost, !encoded.isEmpty, !encoded.contains("%") { return encoded }
+        guard let host = components.host, !host.isEmpty else { return nil }
+        var reencoded = URLComponents()
+        reencoded.host = host
+        if let encoded = reencoded.encodedHost, !encoded.isEmpty, !encoded.contains("%") { return encoded }
+        return host
     }
 
     /// `URLComponents.host` keeps the brackets around an IPv6 literal. Storing
