@@ -1,5 +1,13 @@
 # 当前交接
 
+## 1.0.34（87）TestFlight 与 Mac 直接分发（2026-12-19）
+
+- 内容：Punycode 服务器地址修复、Surge iOS 6.1 写 `client-fingerprint`、Surfboard 放开 Snell v6（见下面三节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的是 1.0.33，1.0.34 只递增构建号。
+- ACL4SSR 更新到上游 `01a41f9`（规则内容与 `ecd741b` 相同，只有固定的提交号和 NOTICE 变化）：产物独立发布于 `e1a244e`，清单绑定该提交（本机 mihomo 1.19.31 / sing-box 1.14.2），第二次生成产物无变化，`--check-latest` / `--verify-published` 回读 207 个文件通过。
+- 发布：提交 `5cb5860`。完整 TowerTests：XCTest 1620 项（9 跳过）、Swift Testing 106 项通过；`release_testflight_test.sh` 通过。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（87），Mac 为 arm64 / x86_64；云签名导出、上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-87/`。
+- Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper（Notarized Developer ID）、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-87](https://github.com/pengchujin/tower/releases/tag/v1.0.34-87)（tag 指向 `5cb5860`）已公开并设为 Latest，回下载 SHA-256 一致：`8d2899880b97f286546101283ac7da27635f759408adbceb467858d8b97683c8`。
+- README 下载入口改为 v1.0.34-87；Homebrew cask 更新为 1.0.34,87（tap `4a407d7`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后 1.0.34（87）严格签名、Gatekeeper 通过、保留隔离标记，`open` 启动后进程常驻、无 syspolicyd 拦截；从 Finder 打开、主界面可交互尚未人工确认。
+
 ## 未发布：分享链接的 Punycode 服务器地址被解码成中文（2026-12-19）
 
 - 反馈：TestFlight 1.0.34 (84) 匿名截屏反馈（2026-12-17）。VLESS 节点服务器是 `downloadcfpro.xn--ghq880n3na965a.com`，导出到 Surge 变成 `downloadcfpro.高速下载.com`，Surge 解析不了，整行丢掉、节点不显示；`sni` 和 `ws-headers` 里的域名没变。
