@@ -6,7 +6,7 @@
 - 原因：新系统上 `URLComponents.host` 会把 Punycode 解码成 Unicode，`encodedHost` 才保留原样。所有走 `URLComponents` 的分享链接（VLESS、VMess、Trojan、SS、Hysteria 2、TUIC、SOCKS、HTTP、WireGuard、mieru、`parseEndpoint`）都受影响；`sni`、`host` 这些查询参数不受影响。
 - 修法：`SubscriptionParser.serverHost(of:)` 统一取服务器地址：优先 `encodedHost`；地址是百分号编码时先解码再转成 Punycode。所以 Unicode 写法的地址也会变成 ASCII，IP / IPv6 不变。`ProxyNode.normalizedSNI` 把 URL 形式的 SNI 缩成 host 时同样保留 Punycode。
 - 已经保存的订阅节点要刷新一次订阅才会变回 Punycode；手动添加、已经存成中文地址的节点不会自动改。
-- 测试：新增 `PunycodeHostTests`（5 项）；调用解析器的 63 个测试类全部通过。未验：真机用 Punycode 地址的订阅导入 Surge。
+- 测试：新增 `PunycodeHostTests`（5 项）；调用解析器的 63 个测试类全部通过。2026-12-19 真机通过：Surge iOS 导入 Punycode / 中文地址的 VLESS、Trojan 共 3 个节点全部显示。
 
 ## 未发布：Surge iOS 6.1 写 `client-fingerprint`、Surfboard 放开 Snell v6（2026-12-19）
 
