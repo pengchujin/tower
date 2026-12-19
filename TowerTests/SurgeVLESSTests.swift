@@ -54,7 +54,8 @@ final class SurgeVLESSTests: XCTestCase {
         XCTAssertEqual(
             surgeLine(for: node),
             "V-REALITY = vless, edge.example.com, 443, username=\(uuid), flow=xtls-rprx-vision, sni=www.microsoft.com, "
-                + "reality-public-key=dwrjY6KiAMPxKdlF7T4AWFXXBtsxeHCXtBQYeCOdZV4, reality-short-id=0123456789abcdef"
+                + "reality-public-key=dwrjY6KiAMPxKdlF7T4AWFXXBtsxeHCXtBQYeCOdZV4, reality-short-id=0123456789abcdef, "
+                + "client-fingerprint=chromium-155"
         )
     }
 

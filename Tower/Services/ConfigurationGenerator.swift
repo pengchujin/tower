@@ -1345,7 +1345,10 @@ struct ConfigurationGenerator {
     ///   VLESS HTTPUpgrade connected. VLESS takes everything Surge's does.
     /// - Shadowsocks: no ShadowTLS. Unknown proxy types (SSH, TrustTunnel)
     ///   make Surfboard reject the whole profile on import.
-    /// - Snell: versions 1–4, with 5 read as 4; v6 is not documented.
+    /// - Snell: versions 1–6 (getsurfboard/manual snell.md, v5 / v6 added
+    ///   2026-12-10). No ShadowTLS. The Surge rules already drop v6 with obfs
+    ///   and v4 / v5 with TLS obfs; v6 additionally needs a 12–255 byte PSK.
+    ///   Tower only imports v6 in default `mode`, so no `mode` is written.
     /// - WireGuard: `dns-server` and `mtu` are mandatory, and Surge's
     ///   `client-id` (reserved bytes) has no field.
     static func surfboardAccepts(_ node: ProxyNode) -> Bool {
@@ -1359,7 +1362,9 @@ struct ConfigurationGenerator {
             return cipher.isEmpty || surfboardShadowsocksCiphers.contains(cipher)
         case .snell:
             guard node.shadowTLS == nil, node.plugin != "shadow-tls" else { return false }
-            return (1...5).contains(node.version ?? 1)
+            let version = node.version ?? 1
+            guard (1...6).contains(version) else { return false }
+            return version < 6 || (12...255).contains(node.password?.utf8.count ?? 0)
         case .wireguard:
             let reserved = (node.wireGuardReserved ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[] \t\r\n\"'"))
             return reserved.isEmpty
@@ -3637,7 +3642,7 @@ struct ConfigurationGenerator {
     /// Surge 6's `vless` policy (manual.nssurge.com/policies/vless.html).
     /// Only nodes `surgeAcceptsVLESS` passed reach here. REALITY implies TLS,
     /// and Surge ignores skip-cert-verify under it, so neither is written;
-    /// `fp` becomes `client-fingerprint` only for Surge Mac 6.13+ (see
+    /// `fp` becomes `client-fingerprint` for Surge iOS 6.1+ / Mac 6.13+ (see
     /// `surgeClientFingerprint`), written by `surgeNode`. UDP is
     /// always XUDP and needs no switch. XHTTP picks its HTTP version from the
     /// TLS settings and `alpn`, exactly as Xray does, so `alpn` is passed on
@@ -3725,11 +3730,13 @@ struct ConfigurationGenerator {
     private static let surgeQUICKinds: Set<ProxyKind> = [.hysteria2, .tuic]
 
     /// `client-fingerprint` is documented for Surge iOS 6.1.0+ / Mac 6.13.0+
-    /// (manual.nssurge.com/policies/tls.html). Surge iOS on the App Store is
-    /// still 6.0.x, and the same `.surge` file is what iOS imports, so only
-    /// the Surge Mac target writes it. Surfboard's manual has no such key.
+    /// (manual.nssurge.com/policies/tls.html). Surge Mac 6.13.0 shipped on
+    /// Sparkle on 2026-12-14 and Surge iOS 6.1.0 on the App Store on
+    /// 2026-12-15 (release notes: "client-fingerprint: TLS proxies can present
+    /// the ClientHello of Safari or Chrome"), so both Surge targets write it.
+    /// Surfboard's manual has no such key.
     static func writesSurgeClientFingerprint(target: ClientTarget, surgeDialect: SurgeDialect) -> Bool {
-        target == .surgeMac && surgeDialect != .surfboard
+        [.surge, .surgeMac].contains(target) && surgeDialect != .surfboard
     }
 
     /// The manual applies `client-fingerprint` to TLS-over-TCP proxies only:

@@ -1,5 +1,12 @@
 # 当前交接
 
+## 未发布：Surge iOS 6.1 写 `client-fingerprint`、Surfboard 放开 Snell v6（2026-12-19）
+
+- 来源：2026-12-19 跑 `Scripts/check_upstream_updates.py`。Surge iOS 6.1.0 于 2026-12-15 上架 App Store，更新说明写明「client-fingerprint: TLS proxies can present the ClientHello of Safari or Chrome」。
+- `ConfigurationGenerator.writesSurgeClientFingerprint` 从只放 `surgeMac` 改为 `surge` 和 `surgeMac` 都写，映射和适用范围不变（见下一节）；Surfboard 方言仍不写。还在用 Surge iOS 6.0.x 的设备会遇到不认识的参数，需要先升级 Surge。
+- Surfboard：[getsurfboard/manual snell.md](https://github.com/getsurfboard/manual/blob/main/docs/profile-format/proxy/external-proxy/snell.md) 2026-12-10 起写明支持 Snell 1–6（Sub-Store 2.44.53 跟进时发现）。`surfboardAccepts` 放开 v6，额外要求 PSK 12–255 字节（手册原文）；v6 带 obfs、v4 / v5 带 TLS obfs 已由 Surge 规则跳过。塔台只导入默认 `mode` 的 v6，所以不写 `mode`。Surfboard 更新日志没写哪个版本开始支持 v6，tv-1.2.0 只提到 Snell v4，TV 端是否支持 v6 未确认。
+- 测试：`SurgeClientFingerprintTests` 改为两个 Surge 目标都写，`SurgeVLESSTests.testRealityVisionLine` 加上指纹，`SurfboardExportTests` 把 v6 移到保留、新增短 PSK 的 v6 跳过。引用 Surge / Surge Mac / Surfboard 的 66 个测试类全部通过。未验：Surge iOS 6.1 真机导入连通，Surfboard 真机连一台 Snell v6。
+
 ## 未发布：Surge Mac 6.13 写 `client-fingerprint`（2026-12-16）
 
 - 依据：Surge 手册 [policies/tls.html](https://manual.nssurge.com/policies/tls.html) 标 `client-fingerprint` 为 iOS 6.1.0+ / Mac 6.13.0+；Surge Mac 6.13.0 正式版 2026-12-14 上 Sparkle，Surge iOS 正式版仍是 6.0.x，所以只有 `surgeMac` 目标写，`surge`（iOS）、Surfboard、Shadowrocket 的 INI 写法不写。三条路径都覆盖：预设、规则方案、仅节点订阅（局域网订阅 `surge-mac` 走 exactClient，同一份生成）。
@@ -168,7 +175,7 @@
 ## 未发布：局域网订阅 Surfboard 按手册过滤节点（2026-11-22）
 
 - 来源：2026-11-22 上游检查，Sub-Store 2.44.23「Surfboard 支持 VLESS」。局域网 `target=surfboard`（或 UA 含 surfboard）原来整份复用 Surge 配置，11-20 Surge 放开 VLESS、HTTPUpgrade、TrustTunnel 后，这些都会原样给 Surfboard。
-- 依据 [Surfboard 手册](https://getsurfboard.com/docs/profile-format/proxy)（Android mobile-2.36.0 起有 VLESS，手册 2026-11-17 更新）：新增 `SurgeDialect`，`LANSubscriptionFormat.surfboard` 带 `.surfboard` 方言和 `ConfigurationGenerator.surfboardKinds`（去掉 SSH、TrustTunnel、MASQUE）。`ConfigurationGenerator.surfboardAccepts` 在 Surge 规则之上再收窄：VMess / Trojan 不写 HTTPUpgrade（手册只在 VLESS 页有 `ws-http-upgrade`），SS 不写 ShadowTLS（`none` 加密手册没写，但真机能连，放行），Snell 只到 v5（手册：v5 按 v4 处理），WireGuard 必须有 `dns-server` 和 `mtu`，且不能带 reserved（`client-id` 没有字段）。VLESS 与 Surge 规则相同。不符合的跳过并计数，Surge 本身的导出不变；`AppModel` 的请求和生成缓存把 Surfboard 与 Surge 分开。
+- 依据 [Surfboard 手册](https://getsurfboard.com/docs/profile-format/proxy)（Android mobile-2.36.0 起有 VLESS，手册 2026-11-17 更新）：新增 `SurgeDialect`，`LANSubscriptionFormat.surfboard` 带 `.surfboard` 方言和 `ConfigurationGenerator.surfboardKinds`（去掉 SSH、TrustTunnel、MASQUE）。`ConfigurationGenerator.surfboardAccepts` 在 Surge 规则之上再收窄：VMess / Trojan 不写 HTTPUpgrade（手册只在 VLESS 页有 `ws-http-upgrade`），SS 不写 ShadowTLS（`none` 加密手册没写，但真机能连，放行），Snell 只到 v5（手册：v5 按 v4 处理；2026-12-19 起按新版手册放开到 v6），WireGuard 必须有 `dns-server` 和 `mtu`，且不能带 reserved（`client-id` 没有字段）。VLESS 与 Surge 规则相同。不符合的跳过并计数，Surge 本身的导出不变；`AppModel` 的请求和生成缓存把 Surfboard 与 Surge 分开。
 - 真机（2026-11-22，Android 17 手机，Surfboard mobile-2.36.0 Build 293，官方 GitHub Release，SHA-256 与附件一致）：用 `surge:///install-config?url=` 经 adb reverse 导入。
   - 过滤后的配置导入成功，11 个代理与生成器一致。未过滤的 Surge 配置**整份导入失败**：`decode proxy failed: TrustTunnel, proxy type trust-tunnel is not supported`；单独加回 SSH 同样整份失败。所以不认识的代理类型会让整份配置不可用，过滤是必要的。
   - 单独加回 VMess / Trojan HTTPUpgrade、Snell v6、SS `none`、WireGuard 缺 `mtu`、WireGuard 带 `client-id`，都能导入（只校验语法）。

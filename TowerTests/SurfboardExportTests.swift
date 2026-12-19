@@ -24,9 +24,9 @@ final class SurfboardExportTests: XCTestCase {
         try XCTUnwrap(parser.parseURI("vless://\(uuid)@edge.example.com:443?\(query)#\(name)"))
     }
 
-    private func snell(version: Int, name: String) -> ProxyNode {
+    private func snell(version: Int, name: String, psk: String = "a-long-enough-psk") -> ProxyNode {
         ProxyNode(kind: .snell, name: name, server: "snell.example", port: 443,
-                  password: "a-long-enough-psk", version: version, rawURI: "snell://\(name)")
+                  password: psk, version: version, rawURI: "snell://\(name)")
     }
 
     private func shadowsocks(cipher: String, name: String) -> ProxyNode {
@@ -88,6 +88,8 @@ final class SurfboardExportTests: XCTestCase {
             try trojan("ws", name: "T-WS"),
             try vless("security=tls&sni=edge.example.com&type=httpupgrade&path=%2Fup&host=edge.example.com", name: "V-HUP"),
             snell(version: 5, name: "Snell5"),
+            // getsurfboard/manual snell.md documents v5 and v6 since 2026-12-10.
+            snell(version: 6, name: "Snell6"),
             shadowsocks(cipher: "aes-256-gcm", name: "SS-GCM"),
             shadowsocks(cipher: "none", name: "SS-None"),
             wireGuard(name: "WG-OK", mtu: 1280)
@@ -95,7 +97,8 @@ final class SurfboardExportTests: XCTestCase {
         let skipped = [
             try vmessHTTPUpgrade(),
             try trojan("httpupgrade", name: "T-HUP"),
-            snell(version: 6, name: "Snell6"),
+            // Surfboard's manual: "Snell v6 requires 12–255 bytes" of PSK.
+            snell(version: 6, name: "Snell6-ShortPSK", psk: "short"),
             wireGuard(name: "WG-NoMTU", mtu: nil),
             wireGuard(name: "WG-Reserved", mtu: 1280, reserved: "1,2,3"),
             ssh()
@@ -110,7 +113,7 @@ final class SurfboardExportTests: XCTestCase {
         XCTAssertEqual(surfboard.skippedNodeCount, skipped.count)
         XCTAssertEqual(names(in: surfboard), Set(kept.map(\.name)))
         XCTAssertEqual(Set(surfboard.skippedNodes.map(\.name)), Set(skipped.map(\.name)))
-        XCTAssertFalse(surfboard.content.contains("[WireGuard tower-\(skipped[3].id.uuidString.lowercased())]"))
+        XCTAssertFalse(surfboard.content.contains("[WireGuard tower-\(skipped[4].id.uuidString.lowercased())]"))
 
         let reasons = Dictionary(uniqueKeysWithValues: surfboard.skippedNodes.map { ($0.name, $0.reason) })
         XCTAssertEqual(reasons["SSH"], String(localized: "当前客户端不支持此协议。"))

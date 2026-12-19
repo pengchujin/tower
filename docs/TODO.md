@@ -65,6 +65,9 @@
 ### 等正式版或文档
 
 - [ ] sing-box 1.15 稳定且 sing-box MT 跟进后：把 `ClientTarget.singBoxSupportsMASQUE` 改为 true；TUN 不再写 `stack`；`certificate_sha256` 放开带证书指纹的节点；实测 HTTP 出站默认 HTTP/2 的回退。
+- [ ] QuanX 1.10.0 TestFlight（978–980，2026-12-16 至 18，@QuanXNews/465–467）：可以作为设备加入 Tailscale（含 Peer Relay、浏览器登录）。正式版和 sample.conf 写明字段后，按 CLAUDE.md 第 24 条评估。
+- [ ] Pharos Pro 1.9.0 TestFlight（165，@Pharos_x_Announcements/313）：新增 `type: smart` 策略组和 `policy-priority`。正式版后评估是否不再把 smart 降级。
+- [ ] Surfboard Snell v6：2026-12-19 按手册放开（见 HANDOFF）。待真机连一台 v6 节点；Surfboard TV（tv-1.2.0 只写 Snell v4）是否支持 v6 未确认。
 - [ ] Snell v6 `mode`：现在拒绝非默认值。需要时给 `ProxyNode` 建模并写给 Surge（`mode=`），Clash App / Stash 也有 v6 字段。
 - [ ] **mihomo 系 Snell v6**（mihomo 1.19.34，2026-11-11，`version: 6` + 可选 `mode: default/unshaped/unsafe-raw`，v6 不能配 `obfs-opts` 的 http/tls）：2026-11-14 用户决定等客户端跟进。1.19.33 及更早遇到 `version: 6` 报 `snell version error`，mihomo 一个节点解析失败整份配置都加载不了，所以只能按客户端逐个放开（`ConfigurationGenerator` 里 mihomo 系的 `(1...5)` 白名单）。11-14 状态：「Clash」App 内核快照 v1.19.34-clash.1 已出、App 是否带上未确认；Verge 2.5.10、FlClash 0.9.3、Clash Party 2.0.4、ClashMac 27.1.8、Clash Mi 1.0.32 都早于 1.19.34。放开时一并拒绝 v6 + obfs。
   - 2026-11-15：FlClash 0.9.4-pre.1 已把内核换成 mihomo 1.19.34（仅预发布，正式版出来再放开 FlClash）。mihomo Alpha 新增 Snell v6 可选 `userkey`（[#3460](https://github.com/MetaCubeX/mihomo/pull/3460)，作为 ClientID 发送，v6 以前拒绝），塔台还没有这个字段；进正式版后评估是否建模，带 `userkey` 的节点在不支持的客户端要跳过计数。
@@ -76,6 +79,7 @@
     - 2026-12-06：Stash iOS TestFlight 1382（[@StashFeed/293](https://t.me/StashFeed/293)）也支持了：VLESS、VMess、Trojan 的 Reality 设置可以填验证公钥，VLESS / Trojan 分享链接带 `pqv` 时会导入。YAML 字段名还没公开，等 stash.wiki 写明、正式版上架后，和 Surge 一起建模。
   - `client-fingerprint`（`apple-26` / `chromium-155` / `auto` / `none`，分享链接的 uTLS `fp` 会映射过去）：塔台已解析 `fp`，正式版后按手册的映射写给 Surge。注意默认 `auto` 会改变 Surge 的 ClientHello 和 ALPN，无需塔台处理。
     - 2026-12-16：Surge Mac 6.13.0 正式版（Sparkle 13100，2026-12-14）已上，**Surge Mac 已写**（见 HANDOFF「Surge Mac 6.13 写 `client-fingerprint`」）：`chrome` / `edge` / `360` / `qq` → `chromium-155`，`safari` / `ios` → `apple-26`，其余不写（Surge 默认 `auto`）。Surge iOS 正式版仍是 6.0.x，`surge` 目标等 iOS 6.1.0 上架后再放开（改 `ConfigurationGenerator.writesSurgeClientFingerprint`），待 Surge Mac 6.13 真机验收。
+    - 2026-12-19：Surge iOS 6.1.0 已于 2026-12-15 上架，`surge` 目标也写了（见 HANDOFF）。待真机：Surge iOS 6.1 / Mac 6.13 各连一台带 `fp` 的 TLS / REALITY 节点。
   - `ech-config`：塔台没有 ECH 字段，只在 Shadowrocket JSON VMess（`SubscriptionParser.shadowrocketJSONNode`）里拒绝带 `ech` 的节点；VLESS / Trojan 等分享链接里的 `ech` 参数是否被静默丢掉还没核对，先查清再定。正式版后评估对 Surge 放开，手册写明不能和 REALITY 同用。
     - 2026-12-16 核对：**确实被静默丢掉**。`parseURI` 不读分享链接的 `ech` 参数，Clash YAML 的 `ech-opts`、sing-box 的 `tls.ech` 也都没有解析，节点照常导入、导出时不带 ECH（违背 CLAUDE.md 第 12 条的精神）。要做就得给 `ProxyNode` 建 ECH 字段、三种来源格式都解析、每个目标客户端分别决定写出或跳过计数，归到上面「新协议字段」的 ech 一项，不在这次 Surge Mac 改动里做。
   - Tailscale 段新增 `listen-port`、`magic-dns-short-name`：和 CLAUDE.md 第 24 条一起评估，默认不写也不影响现有导出。
