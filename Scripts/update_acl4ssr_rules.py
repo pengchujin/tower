@@ -22,7 +22,7 @@ from typing import NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-ACL4SSR_REVISION = "ecd741b702ad91225cd83303f6854cc1a43dc696"
+ACL4SSR_REVISION = "01a41f92463f6386676138b85c161e7998c0c495"
 RAW_BASE = "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR"
 LATEST_REVISION_URL = "https://api.github.com/repos/ACL4SSR/ACL4SSR/commits/master"
 MIHOMO_VERSION = "1.19.31"
