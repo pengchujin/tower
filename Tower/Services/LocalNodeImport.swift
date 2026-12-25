@@ -100,6 +100,7 @@ struct ManualNodeDraft: Equatable {
         let ssh: SSHOptions?
         let mieru: MieruOptions?
         let hostsSourceServer: String?
+        let clashPlaceholder: String?
 
         init(_ node: ProxyNode) {
             kind = node.kind
@@ -116,6 +117,7 @@ struct ManualNodeDraft: Equatable {
             ssh = node.ssh
             mieru = node.mieru
             hostsSourceServer = node.hostsSourceServer
+            clashPlaceholder = node.rawURI.lowercased().hasPrefix("clash://local/") ? node.rawURI : nil
         }
     }
     var kind: ProxyKind = .shadowsocks
@@ -661,7 +663,16 @@ struct ManualNodeDraft: Equatable {
         if kind == .trustTunnel, node.trustTunnel?.clientRandomAuthKey != nil, !node.sendsTrustTunnelSNI {
             throw ManualNodeValidationError.trustTunnelAuthKeyNeedsSNI
         }
-        node.rawURI = ProxyNodeShareLinkGenerator().link(for: node)
+        if [.vless, .vmess, .trojan].contains(kind), preserved?.kind == kind,
+           let placeholder = preserved?.clashPlaceholder {
+            // A node read from Clash stays one after an edit; a link here
+            // would switch it to the share-link Host rule
+            // (`ProxyNode.exportableTransportHost`). Sharing builds its link
+            // from the fields either way.
+            node.rawURI = placeholder
+        } else {
+            node.rawURI = ProxyNodeShareLinkGenerator().link(for: node)
+        }
         if kind == .masque, !node.hasSupportedMASQUEFields {
             throw ManualNodeValidationError.unsupportedProtocol
         }

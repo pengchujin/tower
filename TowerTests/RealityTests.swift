@@ -317,4 +317,101 @@ final class ArgoSBXRealityTests: XCTestCase {
         let plain = generator.generate(nodes: [try XCTUnwrap(parser.parseURI("vless://b831381d-6324-4d53-ad4f-8cda48b30811@edge.example.com:11001?security=reality&encryption=none&type=tcp&flow=xtls-rprx-vision&pbk=TestPublicKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef&sni=k0g1h.example.com&fp=chrome#HK"))], preset: preset, target: .clashVerge).content
         XCTAssertFalse(plain.contains("support-x25519mlkem768"))
     }
+
+    // MARK: - VMess links
+
+    private let vmessID = "11111111-2222-4333-8444-555555555555"
+
+    private func vmessJSONLink(_ extra: [String: String]) throws -> String {
+        var object = ["v": "2", "ps": "Reality", "add": "edge.example.com", "port": "443", "id": vmessID,
+                      "aid": "0", "scy": "auto", "net": "tcp", "type": "none", "host": "", "path": "",
+                      "sni": "www.example.com", "fp": "chrome"]
+        object.merge(extra) { $1 }
+        return "vmess://" + (try JSONSerialization.data(withJSONObject: object)).base64EncodedString()
+    }
+
+    /// v2rayN writes `tls: "reality"` but has no field for the key. That link
+    /// used to import as a plaintext node.
+    func testRealityLinksWithoutAPublicKeyAreRejectedAndCounted() throws {
+        let legacy = Data("auto:\(vmessID)@edge.example.com:443".utf8).base64EncodedString()
+        let links = [
+            try vmessJSONLink(["tls": "reality"]),
+            try vmessJSONLink(["tls": "reality", "pbk": ""]),
+            "vmess://\(legacy)?remarks=Reality&tls=reality",
+            "vmess://\(vmessID)@edge.example.com:443?security=reality&type=tcp#Reality",
+            "vless://\(vmessID)@edge.example.com:443?security=reality&type=tcp#Reality",
+            "vless://\(legacy)?remarks=Reality&tls=reality",
+            "trojan://fixture@edge.example.com:443?security=reality&type=tcp#Reality"
+        ]
+        for link in links { XCTAssertNil(parser.parseURI(link), link) }
+
+        let plain = try vmessJSONLink(["tls": "tls"])
+        let parsed = parser.parse(data: Data((links + [plain]).joined(separator: "\n").utf8))
+        XCTAssertEqual(parsed.nodes.count, 1)
+        XCTAssertEqual(parsed.nodes.first?.tls, true)
+        XCTAssertEqual(parsed.nodes.first?.usesReality, false)
+        XCTAssertEqual(parsed.rejectedLineCount, links.count)
+    }
+
+    func testVMessRealityKeepsItsKeyFromEveryLinkForm() throws {
+        let key = "TestPublicKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        let legacy = Data("auto:\(vmessID)@edge.example.com:443".utf8).base64EncodedString()
+        let links = [
+            try vmessJSONLink(["tls": "reality", "pbk": key, "sid": "0123"]),
+            "vmess://\(legacy)?remarks=Reality&tls=reality&pbk=\(key)&sid=0123&peer=www.example.com&fp=chrome",
+            "vmess://\(vmessID)@edge.example.com:443?encryption=auto&security=reality&pbk=\(key)&sid=0123"
+                + "&sni=www.example.com&fp=chrome&type=tcp#Reality"
+        ]
+        for link in links {
+            let node = try XCTUnwrap(parser.parseURI(link), link)
+            XCTAssertEqual(node.kind, .vmess)
+            XCTAssertEqual(node.name, "Reality")
+            XCTAssertEqual(node.server, "edge.example.com")
+            XCTAssertEqual(node.uuid, vmessID)
+            XCTAssertEqual(node.cipher, "auto")
+            XCTAssertTrue(node.tls)
+            XCTAssertEqual(node.realityPublicKey, key)
+            XCTAssertEqual(node.realityShortID, "0123")
+            XCTAssertEqual(node.sni, "www.example.com")
+            XCTAssertEqual(node.fingerprint, "chrome")
+
+            let shared = ProxyNodeShareLinkGenerator().canonicalLink(for: node)
+            let reparsed = try XCTUnwrap(parser.parseURI(shared), shared)
+            XCTAssertEqual(reparsed.realityPublicKey, key)
+            XCTAssertEqual(reparsed.realityShortID, "0123")
+            XCTAssertEqual(reparsed.uuid, vmessID)
+
+            let clash = generator.generate(nodes: [node], preset: preset, target: .clashApple).content
+            XCTAssertTrue(clash.contains("public-key: \"\(key)\""))
+
+            // Every client either gets the key or skips the node.
+            for target in ClientTarget.allCases {
+                let full = generator.generate(nodes: [node], preset: preset, target: target)
+                XCTAssertEqual(full.content.contains(key), full.supportedNodeCount == 1, target.name)
+                let list = generator.generateNodeSubscription(nodes: [node], target: target)
+                let text = Data(base64Encoded: list.content).flatMap { String(data: $0, encoding: .utf8) } ?? list.content
+                XCTAssertEqual(text.contains(key), list.supportedNodeCount == 1, "\(target.name) nodes only")
+            }
+            XCTAssertEqual(generator.generateNodeSubscription(nodes: [node], target: .v2box).skippedNodeCount, 1)
+            XCTAssertTrue(generator.generateNodeSubscription(nodes: [node], target: .shadowrocket).content
+                .contains("reality-opts:"))
+        }
+    }
+
+    /// The Xray standard URL form was unreadable for VMess altogether.
+    func testStandardVMessURLs() throws {
+        let ws = try XCTUnwrap(parser.parseURI(
+            "vmess://\(vmessID)@edge.example.com:443?encryption=aes-128-gcm&security=tls&type=ws"
+                + "&host=cdn.example.com&path=%2Fws&sni=cdn.example.com#WS%20%40%20Node"
+        ))
+        XCTAssertEqual(ws.name, "WS @ Node")
+        XCTAssertEqual(ws.cipher, "aes-128-gcm")
+        XCTAssertEqual(ws.transport, "ws")
+        XCTAssertEqual(ws.hostHeader, "cdn.example.com")
+        XCTAssertTrue(ws.tls)
+        XCTAssertFalse(ws.usesReality)
+
+        // An older dialect puts the transport where the id belongs.
+        XCTAssertNil(parser.parseURI("vmess://ws+tls:\(vmessID)-0@edge.example.com:443/?path=/ws#Old"))
+    }
 }

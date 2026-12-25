@@ -122,11 +122,14 @@ struct ProxyNodeShareLinkGenerator {
     }
 
     /// A reusable provider URI can still be incomplete. When Tower had to
-    /// infer the narrow VLESS WebSocket Host fallback, rebuild the URI so a
+    /// infer the narrow WebSocket / HTTPUpgrade Host fallback, rebuild the URI so a
     /// manually shared node receives the same repair as exported subscriptions.
+    /// Only for an IP endpoint: with a domain endpoint the original link is
+    /// complete under Xray's own Host rule, and rebuilding it would drop
+    /// parameters Tower does not model.
     private func needsInferredWebSocketHost(_ node: ProxyNode) -> Bool {
         let explicit = node.hostHeader?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return explicit?.isEmpty != false && node.exportableTransportHost != nil
+        return explicit?.isEmpty != false && node.hasIPAddressServer && node.exportableTransportHost != nil
     }
 
     private func shadowsocksLink(for node: ProxyNode) -> String? {
@@ -198,6 +201,9 @@ struct ProxyNodeShareLinkGenerator {
 
     private func vmessLink(for node: ProxyNode) -> String? {
         guard let uuid = node.uuid else { return nil }
+        // v2rayN's JSON has no public key field; REALITY needs the Xray
+        // standard's URL form, or the node turns into plain TLS.
+        if node.usesReality { return standardLink(for: node) }
         var object: [String: Any] = [
             "v": "2",
             "ps": node.name,
@@ -226,6 +232,7 @@ struct ProxyNodeShareLinkGenerator {
         var components = URLComponents()
         components.scheme = switch node.kind {
         case .vless: "vless"
+        case .vmess: "vmess"
         case .trojan: "trojan"
         case .hysteria2: "hysteria2"
         case .hysteria: "hysteria"
@@ -240,7 +247,7 @@ struct ProxyNodeShareLinkGenerator {
         components.fragment = node.name
 
         switch node.kind {
-        case .vless:
+        case .vless, .vmess:
             components.user = node.uuid
         // TUIC v5 is the one scheme here that puts a pair in the userinfo.
         case .tuic:
@@ -266,6 +273,12 @@ struct ProxyNodeShareLinkGenerator {
         }
         if node.kind == .vless, let encryption = node.vlessEncryption {
             queryItems.append(URLQueryItem(name: "encryption", value: encryption))
+        }
+        if node.kind == .vmess {
+            queryItems.append(URLQueryItem(name: "encryption", value: node.cipher ?? "auto"))
+            if let alterID = node.alterID, alterID != 0 {
+                queryItems.append(URLQueryItem(name: "alterId", value: String(alterID)))
+            }
         }
         if node.transport == "xhttp", let mode = node.transportMode, !mode.isEmpty {
             queryItems.append(URLQueryItem(name: "mode", value: mode))

@@ -436,7 +436,7 @@ final class ProtocolAuditTests: XCTestCase {
         XCTAssertTrue(content([node], .loon).contains("encryption-mode=native,encryption-rtt=0rtt,encryption-public-keys=fixture-key"))
         // Egern 2.22.0 takes the client string as `encryption`.
         XCTAssertTrue(content([node], .egern).contains("      encryption: \"\(key)\""))
-        for target in [ClientTarget.quanx, .singBox, .shadowrocket] {
+        for target in [ClientTarget.quanx, .singBox] {
             XCTAssertFalse(content([node], target).contains("v.example.com"), target.name)
         }
         let link = ProxyNodeShareLinkGenerator().canonicalLink(for: node)
@@ -452,6 +452,35 @@ final class ProtocolAuditTests: XCTestCase {
             encryption: \(key)
         """
         XCTAssertEqual(parser.parse(data: Data(yaml.utf8)).nodes.first?.vlessEncryption, key)
+    }
+
+    func testShadowrocketKeepsVLESSEncryptionInProfileAndNodeList() throws {
+        let key = "mlkem768x25519plus.native.0rtt.fixture-key"
+        let raw = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@v.example.com:443?encryption=\(key)&security=none&type=tcp#Enc"
+        ))
+        let reality = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@r.example.com:443?encryption=\(key)&security=reality&pbk=fixture-pbk&sid=01"
+                + "&sni=www.example.com&fp=chrome&flow=xtls-rprx-vision&type=tcp#EncReality"
+        ))
+        // The full profile is Clash YAML.
+        let profile = content([raw, reality], .shadowrocket)
+        XCTAssertEqual(profile.components(separatedBy: "encryption: \"\(key)\"").count - 1, 2)
+        XCTAssertTrue(profile.contains("flow: \"xtls-rprx-vision\""))
+
+        // The node list is Base64 share links.
+        let list = nodesOnly([raw, reality], .shadowrocket).content
+        let decoded = try XCTUnwrap(Data(base64Encoded: list).map { String(decoding: $0, as: UTF8.self) })
+        let nodes = decoded.split(separator: "\n").compactMap { parser.parseURI(String($0)) }
+        XCTAssertEqual(nodes.map(\.vlessEncryption), [key, key])
+        XCTAssertEqual(nodes.last?.flow, "xtls-rprx-vision")
+        XCTAssertEqual(nodes.last?.realityPublicKey, "fixture-pbk")
+
+        // An unknown method is skipped rather than passed through.
+        let unknown = try XCTUnwrap(parser.parseURI(
+            "vless://\(uuid)@u.example.com:443?encryption=futurekem.native.0rtt.key&security=none&type=tcp#Unknown"
+        ))
+        XCTAssertFalse(content([unknown], .shadowrocket).contains("u.example.com"))
     }
 
     // MARK: - sing-box's single HTTP transport

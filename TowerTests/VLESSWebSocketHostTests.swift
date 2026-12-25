@@ -154,6 +154,112 @@ struct VLESSWebSocketHostTests {
         #expect(surge.content.contains("ws-headers=Host:cdn.example.com"))
     }
 
+    /// Mihomo sends the server address as Host for VMess and for VLESS
+    /// HTTPUpgrade when none is written, so a CDN rejects the node.
+    @Test("VMess, Trojan and HTTPUpgrade receive the inferred Host too", arguments: [
+        ("vmess", "ws"), ("trojan", "ws"),
+        ("vless", "httpupgrade"), ("vmess", "httpupgrade"), ("trojan", "httpupgrade")
+    ])
+    func otherProtocolsAndHTTPUpgrade(kind: String, transport: String) throws {
+        let node = ProxyNode(
+            kind: try #require(ProxyKind(rawValue: kind)),
+            name: "Missing Host",
+            server: "203.0.113.10",
+            port: 443,
+            password: kind == "trojan" ? "fixture-password" : nil,
+            uuid: kind == "trojan" ? nil : uuid,
+            transport: transport,
+            tls: true,
+            sni: "cdn.example.com",
+            path: "/ws",
+            rawURI: ""
+        )
+        #expect(node.exportableTransportHost == "cdn.example.com")
+
+        var domainEndpoint = node
+        domainEndpoint.server = "edge.example.com"
+        #expect(domainEndpoint.exportableTransportHost == nil)
+
+        let generator = ConfigurationGenerator()
+        let preset = RulePreset.builtIns[0]
+        for target in ClientTarget.allCases {
+            let result = generator.generate(nodes: [node], preset: preset, target: target)
+            // Clients that cannot express the pairing skip the node.
+            guard result.supportedNodeCount == 1, result.content.contains("203.0.113.10") else { continue }
+            let written = ["Host: \"cdn.example.com\"", "host: \"cdn.example.com\"", "Host:cdn.example.com",
+                           "host=cdn.example.com", "\"Host\" : \"cdn.example.com\"",
+                           "\"host\" : \"cdn.example.com\""]
+                .contains(where: result.content.contains)
+            #expect(written, "Target: \(target.name)")
+        }
+        let clash = generator.generate(nodes: [node], preset: preset, target: .clashApple)
+        #expect(clash.content.contains("Host: \"cdn.example.com\""))
+
+        let link = ProxyNodeShareLinkGenerator().link(for: node)
+        #expect(SubscriptionParser().parseURI(link)?.hostHeader == "cdn.example.com")
+    }
+
+    /// Share links follow Xray (Host > SNI > address); a Clash profile was
+    /// written for mihomo, which sends the server's own domain.
+    @Test("A domain endpoint takes the SNI as Host only from a share link", arguments: ["ws", "httpupgrade"])
+    func domainEndpointFromShareLink(transport: String) throws {
+        let parser = SubscriptionParser()
+        let query = "?security=tls&type=\(transport)&path=%2Fws&sni=cdn.example.com&ech=fixture#Preferred"
+        let vmessJSON = """
+        {"v":"2","ps":"Preferred","add":"edge.example.net","port":"443","id":"\(uuid)","aid":"0",
+         "net":"\(transport)","tls":"tls","sni":"cdn.example.com","host":"","path":"/ws"}
+        """
+        let links = [
+            "vless://\(uuid)@edge.example.net:443" + query,
+            "trojan://fixture-password@edge.example.net:443" + query,
+            "vmess://" + Data(vmessJSON.utf8).base64EncodedString()
+        ]
+        let generator = ConfigurationGenerator()
+        let preset = RulePreset.builtIns[0]
+        for link in links {
+            let node = try #require(parser.parseURI(link))
+            #expect(node.hostHeader == nil)
+            #expect(node.exportableTransportHost == "cdn.example.com")
+            let clash = generator.generate(nodes: [node], preset: preset, target: .clashApple)
+            #expect(clash.content.contains("Host: \"cdn.example.com\""))
+            // Sharing hands on the provider's complete link untouched.
+            #expect(ProxyNodeShareLinkGenerator().link(for: node) == link)
+
+            var explicit = node
+            explicit.hostHeader = "origin.example.com"
+            #expect(explicit.exportableTransportHost == "origin.example.com")
+            var sameName = node
+            sameName.sni = "EDGE.example.net"
+            #expect(sameName.exportableTransportHost == nil)
+        }
+    }
+
+    @Test("Editing a Clash node does not turn it into a share-link node")
+    func editedClashNodeKeepsItsHostRule() throws {
+        let yaml = """
+        proxies:
+          - name: Preferred
+            type: vless
+            server: edge.example.net
+            port: 443
+            uuid: \(uuid)
+            network: ws
+            tls: true
+            servername: cdn.example.com
+            ws-opts:
+              path: /ws
+        """
+        let node = try #require(SubscriptionParser().parse(data: Data(yaml.utf8)).nodes.first)
+        #expect(node.exportableTransportHost == nil)
+
+        var draft = ManualNodeDraft(node: node)
+        draft.name = "Renamed"
+        let edited = try draft.makeNode()
+        #expect(edited.name == "Renamed")
+        #expect(edited.exportableTransportHost == nil)
+        #expect(ProxyNodeShareLinkGenerator().link(for: edited).hasPrefix("vless://"))
+    }
+
     @Test("Every affected nodes-only target receives the inferred Host")
     func nodesOnlyTargets() throws {
         let node = missingHostNode()

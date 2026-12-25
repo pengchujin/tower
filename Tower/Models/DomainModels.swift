@@ -1045,26 +1045,47 @@ struct ProxyNode: Identifiable, Codable, Hashable {
     ///
     /// `hostHeader` and TLS SNI are independent and an explicit Host always
     /// wins. A few subscription producers omit the WebSocket Host entirely,
-    /// though, while publishing a VLESS IP endpoint and the CDN domain only as
+    /// though, while publishing an IP endpoint and the CDN domain only as
     /// SNI. In that narrow shape the IP cannot be the intended HTTP Host, so
     /// using the DNS SNI keeps the node usable without conflating the two
     /// fields for ordinary domain endpoints, REALITY, or other protocols.
+    ///
+    /// Xray and sing-box send Host > SNI > address for both WebSocket and
+    /// HTTPUpgrade. Mihomo sends the address for VMess and VLESS (measured
+    /// 2026-12-25 against an Xray inbound that checks `host`: rejected without
+    /// a Host, fine with it), so the value is written out for every client.
+    ///
+    /// A domain endpoint (a preferred CDN domain, usually) gets the SNI only
+    /// when the node came from a share link: those follow Xray's rule. A Clash
+    /// profile was written for mihomo, where a missing Host means the server's
+    /// own domain, so it is left alone.
     var exportableTransportHost: String? {
         if let explicit = hostHeader?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !explicit.isEmpty {
             return explicit
         }
-        guard kind == .vless,
+        guard [.vless, .vmess, .trojan].contains(kind),
               !usesReality,
-              transport?.lowercased() == "ws",
+              ["ws", "httpupgrade"].contains(transport?.lowercased() ?? ""),
               tls,
-              Self.isIPAddress(server),
+              hasIPAddressServer || cameFromShareLink,
               let serverName = sni?.trimmingCharacters(in: .whitespacesAndNewlines),
-              Self.isDNSHost(serverName) else {
+              Self.isDNSHost(serverName),
+              serverName.lowercased() != server.lowercased() else {
             return nil
         }
         return serverName
+    }
+
+    var hasIPAddressServer: Bool { Self.isIPAddress(server) }
+
+    /// Nodes read from Clash carry a `clash://local/` placeholder, and those
+    /// read from Surge-style lines the line itself.
+    private var cameFromShareLink: Bool {
+        ["vless://", "vmess://", "trojan://"].contains {
+            rawURI.range(of: $0, options: [.anchored, .caseInsensitive]) != nil
+        }
     }
 
     /// TrustTunnel's client-random auth key is derived with the SNI, so the

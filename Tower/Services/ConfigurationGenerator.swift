@@ -801,10 +801,12 @@ struct ConfigurationGenerator {
         // These clients accept structured node subscriptions. Keep the legacy
         // URI path for ordinary lists; ShadowTLS needs both credential layers.
         // Native SS TLS also has no URI form, so it takes Shadowrocket's YAML.
-        // SSH and TrustTunnel have no URI either.
+        // SSH and TrustTunnel have no URI either. Whether Shadowrocket reads
+        // REALITY from a `vmess://` link is undocumented; its YAML does.
         let structuredNodes = supported.contains {
             $0.shadowTLS != nil || $0.masque?.mode == .keyConnectIP
                 || (target == .shadowrocket && isNativeShadowsocksTLS($0))
+                || (target == .shadowrocket && $0.kind == .vmess && $0.usesReality)
                 || [.ssh, .trustTunnel].contains($0.kind)
         }
         var fileExtension = target.usesClashFormat ? "yaml" : "txt"
@@ -1004,6 +1006,9 @@ struct ConfigurationGenerator {
         // would get plain TLS aimed at a borrowed SNI — the exact "looks right,
         // never connects" outcome, so those nodes are skipped and counted.
         if node.usesReality, !target.expressesReality { return false }
+        // V2Box takes share links only, and does not document a VMess one
+        // that carries REALITY.
+        if target == .v2box, node.kind == .vmess, node.usesReality { return false }
         // Stash's compatibility baseline supports Reality only on VLESS TCP.
         // Do not emit ordinary TLS when the source requires Reality.
         if target == .clash, node.usesReality,
@@ -1066,9 +1071,14 @@ struct ConfigurationGenerator {
         // returns nil for anything it cannot split faithfully.
         // Egern 2.22.0 takes the same Xray client string as `encryption`
         // (Egern's Sub-Store producer, PR #690, validates the same shape).
+        // Shadowrocket reads that string from Clash YAML since 2.2.81
+        // (t.me/ShadowrocketNews/1399, TLS combination fixed in 2.2.83, /1477)
+        // and from a link's `encryption=` since 2.2.94 (/1680), which is what
+        // the nodes-only export writes.
         if node.kind == .vless, let encryption = node.vlessEncryption, target == .loon {
             if Self.loonVLESSEncryption(encryption) == nil { return false }
-        } else if node.kind == .vless, let encryption = node.vlessEncryption, target == .egern {
+        } else if node.kind == .vless, let encryption = node.vlessEncryption,
+                  target == .egern || target == .shadowrocket {
             if !Self.surgeAcceptsVLESSEncryption(encryption) { return false }
         } else if node.kind == .vless, node.vlessEncryption != nil,
            ![.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) { return false }
@@ -4014,7 +4024,7 @@ struct ConfigurationGenerator {
                 if ALPNList.values(node.alpn) == ["h2"] { values.append("alpn=h2") }
             } else {
                 appendValue(node.exportablePathWithoutEarlyData, key: "path", to: &values)
-                appendValue(node.hostHeader, key: "host", to: &values)
+                appendValue(node.exportableTransportHost, key: "host", to: &values)
                 appendQuotedALPN(node, to: &values)
             }
             if node.skipCertificateVerification { values.append("skip-cert-verify=true") }
@@ -5651,7 +5661,7 @@ extension ConfigurationGenerator {
         case "httpupgrade":
             var upgrade: [String: Any] = ["type": "httpupgrade"]
             if let path = node.exportablePath { upgrade["path"] = path }
-            if let host = node.hostHeader, !host.isEmpty { upgrade["host"] = host }
+            if let host = node.exportableTransportHost { upgrade["host"] = host }
             return upgrade
         default:
             return nil
