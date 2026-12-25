@@ -4,7 +4,7 @@
 
 - 内容：Shadowrocket 放开 VLESS Encryption、缺 Host 的节点按 SNI 补 Host、没有公钥的 REALITY 链接拒绝导入与 VMess REALITY 保留公钥（见下面三节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的仍是 1.0.33，只递增构建号。
 - ACL4SSR 更新到上游 `5ff7653`（塔台引用的规则内容不变，只有固定的提交号和 NOTICE 变化）：产物独立发布于 `66d2c2a`，清单绑定该提交（mihomo 1.19.31 / sing-box 1.14.2），`--check-latest` / `--verify-published` 回读 207 个文件通过。
-- 发布：提交 `1bb3c07`。完整 TowerTests：XCTest 1624 项（9 跳过）、Swift Testing 109 项通过；`release_testflight_test.sh`、`check_localization.sh` 通过。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（88），Mac 为 arm64 / x86_64；上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-88/`。
+- 发布：提交 `1bb3c07`。完整 TowerTests：XCTest 1624 项（9 跳过）、Swift Testing 109 项通过；`release_testflight_test.sh`、`check_localization.sh` 通过。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（88），Mac 为 arm64 / x86_64；上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（iOS 已通过，外部可测；Mac 仍在等待审核）。私有归档与日志在 `~/Builds/Tower-1.0.34-88/`。
 - Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-88](https://github.com/pengchujin/tower/releases/tag/v1.0.34-88)（tag 指向 `1bb3c07`）已公开并设为 Latest，回下载 SHA-256 一致：`17af576ac65f69051999faae3b8e49604b5b9bd20605bf4f74fa0be8be11824d`。
 - README 下载入口改为 v1.0.34-88；Homebrew cask 更新为 1.0.34,88（tap `a029b30`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后严格签名、Gatekeeper 通过、保留隔离标记，`open` 启动后进程常驻。从 Finder 打开、主界面可交互尚未人工确认。
 
