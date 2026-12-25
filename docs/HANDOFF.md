@@ -1,6 +1,14 @@
 # 当前交接
 
-## 未发布：没有公钥的 REALITY 链接改为拒绝，VMess REALITY 不再丢公钥（2026-12-25）
+## 1.0.34（88）TestFlight 与 Mac 直接分发（2026-12-25）
+
+- 内容：Shadowrocket 放开 VLESS Encryption、缺 Host 的节点按 SNI 补 Host、没有公钥的 REALITY 链接拒绝导入与 VMess REALITY 保留公钥（见下面三节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的仍是 1.0.33，只递增构建号。
+- ACL4SSR 更新到上游 `5ff7653`（塔台引用的规则内容不变，只有固定的提交号和 NOTICE 变化）：产物独立发布于 `66d2c2a`，清单绑定该提交（mihomo 1.19.31 / sing-box 1.14.2），`--check-latest` / `--verify-published` 回读 207 个文件通过。
+- 发布：提交 `1bb3c07`。完整 TowerTests：XCTest 1624 项（9 跳过）、Swift Testing 109 项通过；`release_testflight_test.sh`、`check_localization.sh` 通过。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（88），Mac 为 arm64 / x86_64；上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（审核结果待回读）。私有归档与日志在 `~/Builds/Tower-1.0.34-88/`。
+- Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-88](https://github.com/pengchujin/tower/releases/tag/v1.0.34-88)（tag 指向 `1bb3c07`）已公开并设为 Latest，回下载 SHA-256 一致：`17af576ac65f69051999faae3b8e49604b5b9bd20605bf4f74fa0be8be11824d`。
+- README 下载入口改为 v1.0.34-88；Homebrew cask 更新为 1.0.34,88（tap `a029b30`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后严格签名、Gatekeeper 通过、保留隔离标记，`open` 启动后进程常驻。从 Finder 打开、主界面可交互尚未人工确认。
+
+## 没有公钥的 REALITY 链接改为拒绝，VMess REALITY 不再丢公钥（2026-12-25），已随 88 发布
 
 - 问题：VMess JSON 链接写 `tls: "reality"` 时按明文导入；`security=reality` 但没有 `pbk` 的 VLESS / Trojan 链接按普通 TLS 导入；导出 / 分享 VMess REALITY 节点（来自 Clash 订阅或手动填写）时写成 `tls: "tls"`，公钥丢掉。三种都是看起来正常但连不上（CLAUDE.md 第 12 条）。
 - 依据：v2rayN 的 `VmessFmt` 把 `StreamSecurity` 原样写进 `tls`，而 `VmessQRCode` 没有公钥字段，所以 v2rayN 导出的 VMess REALITY 链接一定缺公钥。带公钥的写法是 [Xray 分享链接标准](https://github.com/XTLS/Xray-core/discussions/716) 的 `vmess://uuid@host:port?security=reality&pbk=…`，Sub-Store 也这样输出；hiddify/ray2sing 两种都读（JSON 里另认 `pbk`）。
@@ -8,7 +16,7 @@
 - 导出：VMess REALITY 的分享链接改用标准写法。Shadowrocket「仅节点」含这种节点时整份改用 YAML（`reality-opts`）；V2Box 没有公开依据，跳过并计数。
 - 测试：`RealityTests` 新增三项（含全部目标客户端「要么带公钥、要么跳过」）；51 个相关测试类 XCTest 767 项（5 跳过）、Swift Testing 27 项通过。完整 TowerTests：XCTest 1624 项（9 跳过）、Swift Testing 109 项通过。未连真实 VMess REALITY 服务端。已覆盖安装真机并启动。以前手动粘贴、已存成明文的本地节点不会自动改正，要删掉重新导入；订阅节点刷新后生效。
 
-## 未发布：缺 Host 的节点按 SNI 补 Host（2026-12-25）
+## 缺 Host 的节点按 SNI 补 Host（2026-12-25），已随 88 发布
 
 - 来源：2026-12-25 跑 `Scripts/check_upstream_updates.py`，Egern TF 2.23.0 (807) 写明「WebSocket 节点的链接未写 Host 时改用 SNI 作为 Host（常见于优选 IP 的节点）」。塔台的 `ProxyNode.exportableTransportHost` 原来只给 VLESS + ws 补。
 - 依据：Xray（`websocket/dialer.go`、`httpupgrade/dialer.go`）和 sing-box 的顺序都是 Host → SNI → 服务器地址；mihomo 的 VMess / VLESS 直接用服务器地址。本机回环实测（Xray 26.3.27 服务端校验 `host`，mihomo 1.19.31 客户端）：不写 Host 时 VMess ws、VMess / VLESS HTTPUpgrade、VLESS ws 连不上，写了都通；Trojan 两种都通（mihomo 的 Trojan 自己会用 SNI）。
@@ -16,7 +24,7 @@
 - 服务器是域名（优选域名）时，用户决定**只给分享链接来的节点补**：分享链接按 Xray 的规则理解，Clash 订阅是按 mihomo 写的（缺 Host 就用服务器域名）。来源看 `ProxyNode.rawURI` 是不是 `vless://` / `vmess://` / `trojan://`，已导入的节点不用重新导入。手动填写的节点保存时会生成分享链接，按分享链接算；编辑从 Clash 导入的节点保留 `clash://local/` 占位，不会因为改名就换规则。分享这类节点时仍给出机场原链接，不重建，免得丢掉塔台不建模的参数。
 - 测试：`VLESSWebSocketHostTests` 新增五种组合 × 全部目标客户端；另有域名服务器（分享链接补、Clash 不补、编辑后不变）两组；80 个相关测试类 XCTest 1184 项（7 跳过）、Swift Testing 86 项通过。已覆盖安装真机并启动，真机还没连过这类节点。
 
-## 未发布：Shadowrocket 放开 VLESS Encryption（2026-12-23）
+## Shadowrocket 放开 VLESS Encryption（2026-12-23），已随 88 发布
 
 - 来源：2026-12-23 跑 `Scripts/check_upstream_updates.py`，Shadowrocket 2.2.94 正式版（App Store 2026-12-22）触发 TODO 里的复核项。塔台原来导出到 Shadowrocket 时跳过所有带 VLESS Encryption 的节点。
 - 依据（@ShadowrocketNews）：2.2.78 支持 VLESS 后量子加密（[1292](https://t.me/ShadowrocketNews/1292)），2.2.81 解析 Clash YAML 的 `encryption`（[1399](https://t.me/ShadowrocketNews/1399)），2.2.83 修正与 TLS 同用（[1477](https://t.me/ShadowrocketNews/1477)），2.2.94 解析分享链接的 `encryption=`（[1680](https://t.me/ShadowrocketNews/1680)）。
