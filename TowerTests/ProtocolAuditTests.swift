@@ -197,6 +197,27 @@ final class ProtocolAuditTests: XCTestCase {
         XCTAssertEqual(outbound["server_ports"] as? [String], ["20000:20100", "443:443"])
     }
 
+    /// mihomo 1.19.36 and sing-box refuse the whole profile over one port
+    /// above 65535, so the bad entry goes and the node stays.
+    func testInvalidPortHoppingEntriesAreDroppedForEveryClient() {
+        XCTAssertEqual(ConfigurationGenerator.portHoppingRanges("443, 20000 - 20100;30000:30100"),
+                       ["443", "20000-20100", "30000-30100"])
+        for bad in ["20000-70000", "70000", "20000-", "-20000", "1-2-3", "abc", "99999999999999999999"] {
+            XCTAssertEqual(ConfigurationGenerator.portHoppingRanges(bad), [], bad)
+            XCTAssertEqual(ConfigurationGenerator.portHoppingRanges("443,\(bad)"), ["443"], bad)
+        }
+        let nodes = [hysteria2(hopping: "20000-70000"),
+                     ProxyNode(kind: .tuic, name: "TUIC", server: "tuic.example.com", port: 443, password: "pw",
+                               uuid: uuid, tls: true, portHopping: "20000-70000", rawURI: "")]
+        for target in ClientTarget.allCases {
+            let output = content(nodes, target)
+            XCTAssertFalse(output.contains("70000"), target.name)
+        }
+        for target in [ClientTarget.clash, .clashMi, .singBox, .surge, .loon, .egern] {
+            XCTAssertTrue(content([nodes[0]], target).contains("hy.example.com"), target.name)
+        }
+    }
+
     // MARK: - Egern transports
 
     /// Egern documents Reality on its `tls` and `grpc` transports (proxies

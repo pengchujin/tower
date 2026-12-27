@@ -4585,11 +4585,24 @@ struct ConfigurationGenerator {
     /// write ranges with a colon (`20000:30000`); the writers below expect
     /// a dash, and sing-box turned the colon form into
     /// `20000:30000:20000:30000`.
+    ///
+    /// An entry that is not a port or a range within 65535 is dropped: one
+    /// `20000-70000` makes mihomo 1.19.36 (#3567; older cores wrapped the
+    /// number) and sing-box refuse the entire profile. The node keeps its
+    /// valid entries, or just the base port.
     static func portHoppingRanges(_ value: String?) -> [String] {
         (value ?? "")
             .split(whereSeparator: { $0 == "," || $0 == ";" })
-            .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ":", with: "-") }
-            .filter { !$0.isEmpty }
+            .compactMap { entry in
+                let bounds = entry.replacingOccurrences(of: ":", with: "-")
+                    .split(separator: "-", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                guard (1...2).contains(bounds.count), bounds.allSatisfy({ bound in
+                    bound.utf8.allSatisfy { (48...57).contains($0) }
+                        && Int(bound).map { (0...65535).contains($0) } == true
+                }) else { return nil }
+                return bounds.joined(separator: "-")
+            }
     }
 
     func hysteria2Obfs(_ node: ProxyNode) -> (type: String, password: String)? {

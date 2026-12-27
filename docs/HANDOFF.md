@@ -1,5 +1,12 @@
 # 当前交接
 
+## 端口跳跃范围越界不再让整份配置失效（2026-12-27），未发布
+
+- 来源：2026-12-27 跑 `Scripts/check_upstream_updates.py`，「Clash」TF 1.0.23 (273) 写明「端口范围写超过 65535 的，现在整份配置会用不了」。对应 mihomo 1.19.36 的 [#3567](https://github.com/MetaCubeX/mihomo/pull/3567)：以前越界的数字被截断，现在报错。
+- 问题：Hysteria 2 / TUIC 节点的端口跳跃（`mport` / `ports`）原样写出。本机 `-t` 实测 Hysteria 2 的 `20000-70000`：mihomo 1.19.31 通过，1.19.36 报 `invalid range`；sing-box 1.14 也拒绝。`20000-`、`abc` 这类残缺写法在 mihomo 1.19.31 上就已经失败。TUIC 的 `ports` mihomo 不校验，两个版本都通过。
+- 改动：`ConfigurationGenerator.portHoppingRanges` 丢掉不是端口、不是 65535 以内范围的条目，其余条目照写；全部无效时不写端口跳跃，节点仍连主端口。所有客户端走同一入口。重建的分享链接仍保留原值。
+- 测试：新增 `ProtocolAuditTests.testInvalidPortHoppingEntriesAreDroppedForEveryClient`；相关 10 个测试类 XCTest 240 项通过。用 `LocalCompatibilityCorpusTests` 导出含越界、残缺、正常三种节点的配置（不引用规则集）：mihomo 系 8 个目标经 mihomo 1.19.36 `-t`、sing-box MT / Hiddify 经本机 `sing-box check` 都通过。完整 TowerTests：XCTest 1625 项（9 跳过）、Swift Testing 109 项通过。已覆盖安装真机并启动，没有连真实节点。
+
 ## 1.0.34（88）TestFlight 与 Mac 直接分发（2026-12-25）
 
 - 内容：Shadowrocket 放开 VLESS Encryption、缺 Host 的节点按 SNI 补 Host、没有公钥的 REALITY 链接拒绝导入与 VMess REALITY 保留公钥（见下面三节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的仍是 1.0.33，只递增构建号。
