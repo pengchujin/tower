@@ -2722,7 +2722,7 @@ struct ConfigurationGenerator {
             values += ["    cipher: \(yaml(node.cipher ?? "aes-256-gcm"))", "    password: \(yaml(node.password ?? ""))", "    udp: \(node.udpRelayEnabled ?? true)"]
             if let shadowTLS = node.shadowTLS {
                 values.append("    plugin: shadow-tls")
-                if let fingerprint = node.fingerprint { values.append("    client-fingerprint: \(yaml(fingerprint))") }
+                if let fingerprint = Self.clashClientFingerprint(node.fingerprint) { values.append("    client-fingerprint: \(yaml(fingerprint))") }
                 values.append("    plugin-opts:")
                 values.append("      host: \(yaml(shadowTLS.host))")
                 values.append("      password: \(yaml(shadowTLS.password))")
@@ -2999,9 +2999,10 @@ struct ConfigurationGenerator {
            RoutingRuleCapabilities.mihomoTargets.contains(target), target != .karing {
             values.append("      support-x25519mlkem768: true")
         }
-        // Clash Meta defaults the fingerprint when REALITY is on but it is
-        // absent, so send whatever the airport specified.
-        values.append("    client-fingerprint: \(yaml(node.fingerprint ?? "chrome"))")
+        // Without a fingerprint it knows, mihomo refuses every REALITY
+        // connection ("REALITY is based on uTLS, please set a
+        // client-fingerprint"), so an unusable name falls back to chrome.
+        values.append("    client-fingerprint: \(yaml(Self.clashClientFingerprint(node.fingerprint) ?? "chrome"))")
     }
 
     /// Writes `alpn` as the YAML list Mihomo expects.
@@ -3021,9 +3022,30 @@ struct ConfigurationGenerator {
     /// provider's server expectation.
     private func appendClashClientFingerprint(_ node: ProxyNode, to values: inout [String]) {
         guard !node.usesReality,
-              let fingerprint = node.fingerprint,
-              !fingerprint.isEmpty else { return }
+              let fingerprint = Self.clashClientFingerprint(node.fingerprint) else { return }
         values.append("    client-fingerprint: \(yaml(fingerprint))")
+    }
+
+    /// mihomo's `client-fingerprint` names (component/tls/utls.go, v1.19.36).
+    private static let clashClientFingerprints: Set<String> = [
+        "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized",
+        "chrome120", "firefox120", "safari16",
+        "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk"
+    ]
+
+    /// Maps a node's `fp` to a name mihomo accepts, or nil when it has none.
+    ///
+    /// Xray lowercases `fp` and also takes versioned uTLS names such as
+    /// `HelloChrome_133` (transport/internet/tls/tls.go), so links carry both.
+    /// mihomo looks the name up verbatim and ignores anything else. Versioned
+    /// names become the same browser's current fingerprint.
+    static func clashClientFingerprint(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
+        if clashClientFingerprints.contains(name) { return name }
+        if name == "randomizednoalpn" || name.hasPrefix("hellorandomized") { return "randomized" }
+        guard name.hasPrefix("hello") else { return nil }
+        let family = String(name.dropFirst("hello".count).prefix { $0 != "_" })
+        return ["chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq"].contains(family) ? family : nil
     }
 
     private func appendClashCertificateFingerprint(_ node: ProxyNode, target: ClientTarget, to values: inout [String]) {

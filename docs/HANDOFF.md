@@ -1,5 +1,12 @@
 # 当前交接
 
+## Clash 系导出的 TLS 指纹名改为 mihomo 认识的写法（2026-12-28），未发布
+
+- 来源：2026-12-28 跑 `Scripts/check_upstream_updates.py`，Karing 1.2.29（[#2226](https://github.com/KaringX/karing/issues/2226)）和 Hiddify 6.2.2 预发布都修了指纹名大小写 / 不认识的问题。
+- 问题：分享链接的 `fp` 原样写进 `client-fingerprint`。Xray 先转小写，还认 `HelloChrome_133` 这类带版本的 uTLS 名字；mihomo（[component/tls/utls.go](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/component/tls/utls.go)）按原文查表、区分大小写。查不到时配置照样能加载，但 REALITY 节点每次连接都报 `REALITY is based on uTLS, please set a client-fingerprint`，普通 TLS 节点则不带指纹。`fp=` 为空时也一样。
+- 改动：`ConfigurationGenerator.clashClientFingerprint` 统一转小写，带版本的名字换成同一浏览器的当前指纹；换不出来时 REALITY 写 `chrome`，其他节点不写。Clash 系全部目标和 Shadowrocket 的 YAML 走同一入口；sing-box / Hiddify 原本就有白名单，没有改。
+- 测试：新增 `RealityTests.testClashFamilyWritesFingerprintNamesMihomoKnows`；相关 9 个测试类 191 项通过（2 跳过），完整 TowerTests 通过。已覆盖安装真机并启动。结论来自内核源码，没有连真实节点。
+
 ## 端口跳跃范围越界不再让整份配置失效（2026-12-27），未发布
 
 - 来源：2026-12-27 跑 `Scripts/check_upstream_updates.py`，「Clash」TF 1.0.23 (273) 写明「端口范围写超过 65535 的，现在整份配置会用不了」。对应 mihomo 1.19.36 的 [#3567](https://github.com/MetaCubeX/mihomo/pull/3567)：以前越界的数字被截断，现在报错。

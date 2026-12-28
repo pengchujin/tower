@@ -71,6 +71,46 @@ final class RealityTests: XCTestCase {
         XCTAssertTrue(content.contains("    flow: \"xtls-rprx-vision\""))
     }
 
+    /// Xray reads `fp` in any case and takes versioned uTLS names; mihomo knows
+    /// only its own lowercase names and refuses REALITY without one.
+    func testClashFamilyWritesFingerprintNamesMihomoKnows() throws {
+        let reality = "vless://11111111-1111-1111-1111-111111111111@edge.example.com:443?security=reality&type=tcp"
+            + "&sni=cover.example.com&pbk=TestPublicKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef"
+        let tls = "vless://11111111-1111-1111-1111-111111111111@edge.example.com:443?security=tls&type=tcp&sni=a.example.com"
+        // fp, written for REALITY, written for plain TLS (nil: left out)
+        let cases: [(String, String, String?)] = [
+            ("Chrome", "chrome", "chrome"),
+            ("HelloChrome_133", "chrome", "chrome"),
+            ("hellosafari_26_3", "safari", "safari"),
+            ("Hello360_Auto", "360", "360"),
+            ("randomizednoalpn", "randomized", "randomized"),
+            ("chrome120", "chrome120", "chrome120"),
+            ("firefox", "firefox", "firefox"),
+            ("hellogolang", "chrome", nil),
+            ("unsafe", "chrome", nil),
+            ("none", "chrome", nil),
+            ("", "chrome", nil)
+        ]
+        let targets = ClientTarget.allCases.filter { $0.usesClashFormat || $0 == .shadowrocket }
+        XCTAssertFalse(targets.isEmpty)
+        for (fp, expectedReality, expectedTLS) in cases {
+            let realityNode = try XCTUnwrap(parser.parseURI("\(reality)&fp=\(fp)#R"))
+            let tlsNode = try XCTUnwrap(parser.parseURI("\(tls)&fp=\(fp)#T"))
+            for target in targets {
+                let first = generator.generate(nodes: [realityNode], preset: preset, target: target)
+                if first.supportedNodeCount == 1 {
+                    XCTAssertTrue(first.content.contains("    client-fingerprint: \"\(expectedReality)\"\n"), "\(target.name) \(fp)")
+                }
+                let second = generator.generate(nodes: [tlsNode], preset: preset, target: target).content
+                if let expectedTLS {
+                    XCTAssertTrue(second.contains("    client-fingerprint: \"\(expectedTLS)\"\n"), "\(target.name) \(fp)")
+                } else {
+                    XCTAssertFalse(second.contains("client-fingerprint"), "\(target.name) \(fp)")
+                }
+            }
+        }
+    }
+
     func testClashCarriesVisionFlowWithoutReality() throws {
         let plainVision = try XCTUnwrap(parser.parseURI(
             "vless://11111111-1111-1111-1111-111111111111@edge.example.com:443"
