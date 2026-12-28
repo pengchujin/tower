@@ -3,7 +3,7 @@ ACL4SSR rules
 
 Source:      ACL4SSR/ACL4SSR
 Source URL:  https://github.com/ACL4SSR/ACL4SSR
-Revision:    5ff7653a9d5e55a5fce775387d4b647812b69e2d
+Revision:    a901ebd628df86146e4cea79a458b13c1c824843
 License:     CC BY-SA 4.0
              https://creativecommons.org/licenses/by-sa/4.0/
 
