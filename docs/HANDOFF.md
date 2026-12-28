@@ -1,13 +1,21 @@
 # 当前交接
 
-## Clash 系导出的 TLS 指纹名改为 mihomo 认识的写法（2026-12-28），未发布
+## 1.0.34（89）TestFlight 与 Mac 直接分发（2026-12-28）
+
+- 内容：Clash 系导出的 TLS 指纹名、端口跳跃越界（见下面两节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的仍是 1.0.33，只递增构建号。
+- ACL4SSR 更新到上游 `a901ebd`（塔台引用的规则内容不变）：产物独立发布于 `bf11ac1`，清单绑定该提交（mihomo 1.19.31 / sing-box 1.14.2），`--check-latest` / `--verify-published` 回读 207 个文件通过。
+- 发布：提交 `6c09e94`。完整 TowerTests：XCTest 1626 项（9 跳过）、Swift Testing 109 项通过；`release_testflight_test.sh`、`check_localization.sh` 通过。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（89），Mac 为 arm64 / x86_64；上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（iOS 已通过，外部可测；Mac 仍在等待审核）。私有归档与日志在 `~/Builds/Tower-1.0.34-89/`。
+- Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-89](https://github.com/pengchujin/tower/releases/tag/v1.0.34-89)（tag 指向 `6c09e94`）已公开并设为 Latest，回下载 SHA-256 一致：`8822c4874dd5fe4174df66fc06ccd680c68088fe1a4fe05aa68c6283bc979144`。
+- README 下载入口改为 v1.0.34-89；Homebrew cask 更新为 1.0.34,89（tap `0d302ce`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后严格签名、Gatekeeper 通过、保留隔离标记，`open` 启动后进程常驻。从 Finder 打开、主界面可交互尚未人工确认。
+
+## Clash 系导出的 TLS 指纹名改为 mihomo 认识的写法（2026-12-28），已随 89 发布
 
 - 来源：2026-12-28 跑 `Scripts/check_upstream_updates.py`，Karing 1.2.29（[#2226](https://github.com/KaringX/karing/issues/2226)）和 Hiddify 6.2.2 预发布都修了指纹名大小写 / 不认识的问题。
 - 问题：分享链接的 `fp` 原样写进 `client-fingerprint`。Xray 先转小写，还认 `HelloChrome_133` 这类带版本的 uTLS 名字；mihomo（[component/tls/utls.go](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/component/tls/utls.go)）按原文查表、区分大小写。查不到时配置照样能加载，但 REALITY 节点每次连接都报 `REALITY is based on uTLS, please set a client-fingerprint`，普通 TLS 节点则不带指纹。`fp=` 为空时也一样。
 - 改动：`ConfigurationGenerator.clashClientFingerprint` 统一转小写，带版本的名字换成同一浏览器的当前指纹；换不出来时 REALITY 写 `chrome`，其他节点不写。Clash 系全部目标和 Shadowrocket 的 YAML 走同一入口；sing-box / Hiddify 原本就有白名单，没有改。
 - 测试：新增 `RealityTests.testClashFamilyWritesFingerprintNamesMihomoKnows`；相关 9 个测试类 191 项通过（2 跳过），完整 TowerTests 通过。已覆盖安装真机并启动。结论来自内核源码，没有连真实节点。
 
-## 端口跳跃范围越界不再让整份配置失效（2026-12-27），未发布
+## 端口跳跃范围越界不再让整份配置失效（2026-12-27），已随 89 发布
 
 - 来源：2026-12-27 跑 `Scripts/check_upstream_updates.py`，「Clash」TF 1.0.23 (273) 写明「端口范围写超过 65535 的，现在整份配置会用不了」。对应 mihomo 1.19.36 的 [#3567](https://github.com/MetaCubeX/mihomo/pull/3567)：以前越界的数字被截断，现在报错。
 - 问题：Hysteria 2 / TUIC 节点的端口跳跃（`mport` / `ports`）原样写出。本机 `-t` 实测 Hysteria 2 的 `20000-70000`：mihomo 1.19.31 通过，1.19.36 报 `invalid range`；sing-box 1.14 也拒绝。`20000-`、`abc` 这类残缺写法在 mihomo 1.19.31 上就已经失败。TUIC 的 `ports` mihomo 不校验，两个版本都通过。
