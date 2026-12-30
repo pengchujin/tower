@@ -1,6 +1,13 @@
 # 当前交接
 
-## Hysteria 2 未知混淆类型不再让整份配置失效，Verge / Clash Mi 放开 Snell v6（2026-12-30，未发布）
+## 1.0.34（90）TestFlight 与 Mac 直接分发（2026-12-30）
+
+- 内容：Hysteria 2 未知混淆类型、Verge / Clash Mi 放开 Snell v6（见下面一节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的仍是 1.0.33，只递增构建号。ACL4SSR 已是上游最新（`a901ebd`），没有更新；`--verify-published` 回读 207 个文件通过。
+- 发布：提交 `7a019c8`。完整 TowerTests（在修复提交 `2c18fa2` 上跑，之后只改了构建号和更新日志）：XCTest 1627 项（9 跳过）、Swift Testing 109 项通过；`release_testflight_test.sh`、`check_localization.sh` 通过。本机 asc 归档两端，核对 `com.jzb.tower` 1.0.34（90），Mac 为 arm64 / x86_64；上传处理均为 VALID，已加入外部组「测试」并提交 Beta 审核（iOS 已通过，外部可测；Mac 的审核仍在等待）。私有归档与日志在 `~/Builds/Tower-1.0.34-90/`。
+- Mac 直接分发：同一 Mac 归档 Developer ID 导出并公证，`stapler validate`、严格签名、Gatekeeper、双架构与 DMG 挂载复核通过。GitHub [v1.0.34-90](https://github.com/pengchujin/tower/releases/tag/v1.0.34-90)（tag 指向 `7a019c8`）已公开并设为 Latest，回下载 SHA-256 一致：`4643b1185b2f2a4610810f8223fe885c2585b927967289abe97d12250339c695`。
+- README 下载入口改为 v1.0.34-90；Homebrew cask 更新为 1.0.34,90（tap `c3dda94`），`brew audit` 通过，`brew style` 只报保留的 `depends_on` 三元式；本机 `brew upgrade --cask` 后严格签名、Gatekeeper 通过、保留隔离标记，`open` 启动后进程常驻。从 Finder 打开、主界面可交互尚未人工确认。
+
+## Hysteria 2 未知混淆类型不再让整份配置失效，Verge / Clash Mi 放开 Snell v6（2026-12-30），已随 90 发布
 
 - 来源：2026-12-30 跑 `Scripts/check_upstream_updates.py`。mihomo Alpha 给 Hysteria 2 加了 `obfs: webrtc`（[#3704](https://github.com/MetaCubeX/mihomo/pull/3704)）；Clash Mi 1.0.35 上架 App Store（2026-12-28）。
 - 混淆问题：Clash 系、sing-box / Hiddify、Egern 原样写出 `obfs` 类型。mihomo 和 sing-box 只认小写的 `salamander` / `gecko`，其他值（包括 `Salamander`）报 `unknown obfs type`，整份配置都加载不了（本机 mihomo 1.19.31、sing-box 1.14.2 实测）。
