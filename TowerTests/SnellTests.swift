@@ -154,15 +154,16 @@ final class SnellTests: XCTestCase {
         }
     }
 
-    /// The Clash App (1.0.18), FlClash (0.9.4) and Clash Party (2.0.5) ship
-    /// mihomo 1.19.34, which documents v6; the other mihomo clients still run
-    /// an older core that refuses `version: 6` and with it the whole file.
+    /// The Clash App (1.0.18), FlClash (0.9.4), Clash Party (2.0.5), Clash
+    /// Verge Rev (2.6.0) and Clash Mi (1.0.35) ship mihomo 1.19.34 or later,
+    /// which documents v6; ClashMac has not said it left the older core that
+    /// refuses `version: 6` and with it the whole file.
     func testOnlyClientsOnMihomo1_19_34TakeSnellV6() {
         let v6 = ProxyNode(kind: .snell, name: "V6", server: "198.51.100.6", port: 443,
                            password: "twelve-bytes-psk", version: 6, rawURI: "")
         let generator = ConfigurationGenerator()
 
-        for target in [ClientTarget.clashApple, .flClash, .mihomoParty] {
+        for target in [ClientTarget.clashApple, .flClash, .mihomoParty, .clashVerge, .clashMi] {
             let result = generator.generate(nodes: [v6], preset: RulePreset.builtIns[0], target: target)
             XCTAssertEqual(result.supportedNodeCount, 1, target.name)
             XCTAssertEqual(result.skippedNodeCount, 0, target.name)
@@ -172,7 +173,7 @@ final class SnellTests: XCTestCase {
             XCTAssertFalse(result.content.contains("obfs-opts"), target.name)
         }
 
-        for target in [ClientTarget.clashVerge, .clashMac, .clashMi] {
+        for target in [ClientTarget.clashMac] {
             let result = generator.generate(nodes: [v6], preset: RulePreset.builtIns[0], target: target)
             XCTAssertEqual(result.supportedNodeCount, 0, target.name)
             XCTAssertEqual(result.skippedNodeCount, 1, target.name)
@@ -187,7 +188,7 @@ final class SnellTests: XCTestCase {
                                    password: "twelve-bytes-psk", obfs: "http", version: 6, rawURI: "")
         let shortKey = ProxyNode(kind: .snell, name: "Short", server: "198.51.100.8", port: 443,
                                  password: "abc", version: 6, rawURI: "")
-        for target in [ClientTarget.clashApple, .flClash, .mihomoParty] {
+        for target in [ClientTarget.clashApple, .flClash, .mihomoParty, .clashVerge, .clashMi] {
             let result = ConfigurationGenerator().generate(
                 nodes: [obfuscated, shortKey], preset: RulePreset.builtIns[0], target: target
             )

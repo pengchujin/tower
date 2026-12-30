@@ -481,26 +481,23 @@ final class TUICHysteriaTests: XCTestCase {
         XCTAssertFalse(surge.contains("obfsParam"), surge)
     }
 
-    /// Neither client has a field for the obfuscator's name, so an unknown one
-    /// cannot be written without silently claiming it is Salamander.
+    /// Surge and Shadowrocket have no field for the obfuscator's name, so an
+    /// unknown one would silently claim to be Salamander. Clash cores and
+    /// sing-box have the field but refuse the whole profile over a name they
+    /// do not know; Stash documents only `salamander` and `gecko`
+    /// (stash.wiki/en/proxy-protocols/proxy-types).
     func testHysteria2WithAnUnknownObfuscatorIsSkippedAndCounted() throws {
         let node = try XCTUnwrap(
             parser.parseURI(hysteria2URI + "&obfs=scramble&obfs-password=s3cret")
         )
 
-        for target in [ClientTarget.surge, .surgeMac, .shadowrocket] {
+        for target in [ClientTarget.surge, .surgeMac, .shadowrocket, .clash, .clashMi, .singBox] {
             let result = ConfigurationGenerator()
                 .generate(nodes: [node], preset: RulePreset.builtIns[0], target: target)
 
             XCTAssertEqual(result.skippedNodeCount, 1, "\(target.name) 应跳过并计数")
             XCTAssertFalse(result.content.contains("node.example.com"), "\(target.name)")
         }
-
-        // Clash and sing-box carry the obfuscator by name, so they keep it.
-        let clash = ConfigurationGenerator()
-            .generate(nodes: [node], preset: RulePreset.builtIns[0], target: .clash)
-        XCTAssertEqual(clash.skippedNodeCount, 0)
-        XCTAssertTrue(clash.content.contains("scramble"), clash.content)
     }
 
     func testClashWritesTUICAndHysteriaWithMihomoKeys() {

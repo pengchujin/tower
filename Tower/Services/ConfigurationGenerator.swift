@@ -1127,9 +1127,11 @@ struct ConfigurationGenerator {
         // App ships 1.19.34 from 1.0.18 (App Store notes, 2026-11-16);
         // FlClash from 0.9.4 (GitHub release notes, 2026-11-19); Clash Party
         // 2.0.5 (2026-11-20) bundles mihomo's latest stable, 1.19.34, per its
-        // scripts/prepare.mjs.
+        // scripts/prepare.mjs. Clash Verge Rev 2.6.0 (release notes,
+        // 2026-12-15) and Clash Mi 1.0.35 (App Store 2026-12-28; version
+        // string in its release package) both ship 1.19.35.
         if node.kind == .snell, [.clashApple, .clashVerge, .clashMac, .flClash, .mihomoParty, .clashMi].contains(target) {
-            let newest = [.clashApple, .flClash, .mihomoParty].contains(target) ? 6 : 5
+            let newest = target == .clashMac ? 5 : 6
             guard (1...newest).contains(node.version ?? 4) else { return false }
             if node.version == 6 {
                 // clash.md/zh/guide/config/outbound/snell: v6 has no HTTP/TLS
@@ -1171,16 +1173,23 @@ struct ConfigurationGenerator {
         // the "looks right, never connects" outcome, so the node is skipped and
         // counted instead.
         if node.kind == .hysteria2, [.surge, .surgeMac, .shadowrocket].contains(target),
-           let obfs = hysteria2Obfs(node), obfs.type.lowercased() != "salamander" { return false }
+           let obfs = hysteria2Obfs(node), obfs.type != "salamander" { return false }
         // Loon 3.5.4 adds Gecko as `gecko-password` (nsloon.app/docs/Node).
         if node.kind == .hysteria2, target == .loon, let obfs = hysteria2Obfs(node),
-           !["salamander", "gecko"].contains(obfs.type.lowercased()) { return false }
+           !["salamander", "gecko"].contains(obfs.type) { return false }
         // Quantumult X 1.9.0 names both obfuscators it has the same way:
         // `salamander-password` or `gecko-password` (t.me/QuanXNews/447,
         // /452). Anything else has no key, and Sub-Store's QuanX producer
         // refuses obfs passwords under 4 bytes.
         if node.kind == .hysteria2, target == .quanx, let obfs = hysteria2Obfs(node),
-           !["salamander", "gecko"].contains(obfs.type.lowercased()) || obfs.password.utf8.count < 4 { return false }
+           !["salamander", "gecko"].contains(obfs.type) || obfs.password.utf8.count < 4 { return false }
+        // Everyone else takes the type as a value. mihomo and sing-box know
+        // these two and answer any other with `unknown obfs type`, which
+        // refuses the entire profile; mihomo Alpha's `webrtc` (#3704) is not
+        // in a stable core yet. Clients with their own link or JSON format
+        // (V2Box, Anywhere) are not part of this.
+        if node.kind == .hysteria2, ![.v2box, .anywhere].contains(target), let obfs = hysteria2Obfs(node),
+           !["salamander", "gecko"].contains(obfs.type) { return false }
         // Loon's Salamander password is a bare field; a delimiter inside it
         // would split the line into different settings.
         if node.kind == .hysteria2, target == .loon, let obfs = hysteria2Obfs(node),
@@ -4062,7 +4071,7 @@ struct ConfigurationGenerator {
             // Gecko (Loon 3.5.4) is written the same bare way; `writes` has
             // already refused delimiters and any other obfuscator.
             if let obfs = hysteria2Obfs(node) {
-                let key = obfs.type.lowercased() == "gecko" ? "gecko-password" : "salamander-password"
+                let key = obfs.type == "gecko" ? "gecko-password" : "salamander-password"
                 values.append("\(key)=\(obfs.password)")
             }
             let hopping = portHoppingEntries(node)
@@ -4478,7 +4487,7 @@ struct ConfigurationGenerator {
             prefix = "hysteria2"
             values.append("password=\(confValue(node.password ?? ""))")
             if let obfs = hysteria2Obfs(node) {
-                values.append("\(obfs.type.lowercased())-password=\(confValue(obfs.password))")
+                values.append("\(obfs.type)-password=\(confValue(obfs.password))")
             }
             // The notes show one `low-high` range, and the line is already
             // comma-separated, so a list cannot be spelled. Hopping servers
@@ -4629,9 +4638,11 @@ struct ConfigurationGenerator {
 
     func hysteria2Obfs(_ node: ProxyNode) -> (type: String, password: String)? {
         guard node.kind == .hysteria2,
-              let type = node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines),
+              // Cores compare the name case-sensitively: `Salamander` is an
+              // unknown type to them and fails the whole profile.
+              let type = node.obfs?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
               !type.isEmpty,
-              type.lowercased() != "none",
+              type != "none",
               let password = node.obfsParam?.trimmingCharacters(in: .whitespacesAndNewlines),
               !password.isEmpty else { return nil }
         return (type, password)

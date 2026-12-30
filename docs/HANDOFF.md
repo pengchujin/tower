@@ -1,5 +1,13 @@
 # 当前交接
 
+## Hysteria 2 未知混淆类型不再让整份配置失效，Verge / Clash Mi 放开 Snell v6（2026-12-30，未发布）
+
+- 来源：2026-12-30 跑 `Scripts/check_upstream_updates.py`。mihomo Alpha 给 Hysteria 2 加了 `obfs: webrtc`（[#3704](https://github.com/MetaCubeX/mihomo/pull/3704)）；Clash Mi 1.0.35 上架 App Store（2026-12-28）。
+- 混淆问题：Clash 系、sing-box / Hiddify、Egern 原样写出 `obfs` 类型。mihomo 和 sing-box 只认小写的 `salamander` / `gecko`，其他值（包括 `Salamander`）报 `unknown obfs type`，整份配置都加载不了（本机 mihomo 1.19.31、sing-box 1.14.2 实测）。
+- 混淆改动：`ConfigurationGenerator.hysteria2Obfs` 统一转小写；除 V2Box（分享链接）和 Anywhere（自有判断）外，两种以外的类型跳过并计数。
+- Snell v6：Clash Verge Rev 2.6.0（2026-12-15，发布说明写明 mihomo 1.19.35，12 月的几次分拣漏了）和 Clash Mi 1.0.35（官方 Linux 安装包里的版本字符串是 1.19.35；iOS 包没有拆，按同一版本推断）放开。更早的 Verge / Clash Mi 遇到 v6 节点会整份配置加载失败，需要升级。ClashMac 正式版仍是 27.1.9，没有说明内核，继续只到 v5。
+- 测试：新增 `ProtocolAuditTests.testHysteria2ObfsTypesCoresRefuseNeverReachAProfile`，更新 `SnellTests` 两项；`TUICHysteriaTests` 里「Clash 照写未知混淆名」的旧断言改为跳过计数（stash.wiki 也只列两种）。完整 TowerTests：XCTest 1627 项（9 跳过）、Swift Testing 109 项通过。用 `LocalCompatibilityCorpusTests` 导出含这些节点的配置（不引用规则集）：mihomo 系 7 个目标经官方 mihomo 1.19.35 / 1.19.36 `-t`、sing-box MT / Hiddify 经本机 `sing-box check` 都通过。已覆盖安装真机并启动，没有连真实节点。
+
 ## 1.0.34（89）TestFlight 与 Mac 直接分发（2026-12-28）
 
 - 内容：Clash 系导出的 TLS 指纹名、端口跳跃越界（见下面两节），更新日志 `docs/releases/1.0.34.md`。App Store 上架的仍是 1.0.33，只递增构建号。

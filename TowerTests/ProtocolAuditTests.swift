@@ -218,6 +218,29 @@ final class ProtocolAuditTests: XCTestCase {
         }
     }
 
+    // MARK: - Hysteria 2 obfuscation
+
+    /// mihomo and sing-box answer an obfs type they do not know — including
+    /// `Salamander` with a capital — by refusing the whole profile.
+    func testHysteria2ObfsTypesCoresRefuseNeverReachAProfile() throws {
+        let webrtc = try XCTUnwrap(parser.parseURI(
+            "hysteria2://pw@hy.example.com:443/?sni=hy.example.com&obfs=webrtc&obfs-password=obfs-secret#HY"))
+        for target in ClientTarget.allCases where ![.v2box, .anywhere].contains(target) {
+            let result = ConfigurationGenerator().generate(
+                nodes: [webrtc], preset: RulePreset.builtIns[0], target: target)
+            XCTAssertEqual(result.skippedNodeCount, 1, target.name)
+            XCTAssertFalse(result.content.contains("hy.example.com"), target.name)
+            XCTAssertFalse(nodesOnly([webrtc], target).content.contains("webrtc"), target.name)
+        }
+        for target in [ClientTarget.clash, .clashApple, .clashVerge, .clashMi, .karing, .singBox, .hiddify, .egern] {
+            let output = content([hysteria2(obfs: "Salamander")], target)
+            XCTAssertTrue(output.contains("hy.example.com"), target.name)
+            XCTAssertTrue(output.contains("salamander"), target.name)
+            XCTAssertFalse(output.contains("Salamander"), target.name)
+            XCTAssertTrue(content([hysteria2(obfs: "gecko")], target).contains("gecko"), target.name)
+        }
+    }
+
     // MARK: - Egern transports
 
     /// Egern documents Reality on its `tls` and `grpc` transports (proxies
